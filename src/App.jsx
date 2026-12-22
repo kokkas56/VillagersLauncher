@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from './lib/app.jsx';
 import { call, on } from './lib/api.js';
+import Orbit from './components/Orbit.jsx';
 import SceneHost, { SCENES, scenesFor, sceneById } from './components/SceneHost.jsx';
 import { rewardById, THEMES } from './games/rewards.js';
 import { weekInfo } from './games/events.js';
@@ -45,6 +46,7 @@ export default function App() {
   const app = useApp();
   const { t, settings, account, gameState, logs, update } = app;
   const [page, setPage] = useState('home');
+  useEffect(()=>{call('settings:authorPage').then(open=>{if(open)setPage('author')}).catch(()=>{})},[]);
   const [editor, setEditor] = useState(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [donateOpen, setDonateOpen] = useState(false);
@@ -56,6 +58,13 @@ export default function App() {
   const [gmode, setGmode] = useState('idle'); // idle | play | over
   const [gresult, setGresult] = useState(null);
   const playing = gmode !== 'idle';
+  const [leaving,setLeaving]=useState(false);
+  useEffect(()=>{
+    if(gameState.state!=='stopped') {setLeaving(false);return;}
+    setLeaving(true);
+    const handle=setTimeout(()=>setLeaving(false),1600);
+    return ()=>clearTimeout(handle);
+  },[gameState.state]);
   // прогресс мини-игр и награды (по нику), обновляются из главного процесса
   const [profile, setProfile] = useState({ games: {}, rewards: {}, equip: {} });
   const [rewardsOpen, setRewardsOpen] = useState(false);
@@ -162,7 +171,8 @@ export default function App() {
     return () => { alive = false; };
   }, [account, editor, skinTick]);
 
-  if (!settings) return <div className="boot"><div className="boot-logo">VillagersLauncher</div></div>;
+  const [picker,setPicker]=useState(false);
+  if (!settings) return <div className="boot"><div className="boot-logo">SpaceLauncher</div></div>;
 
   const nav = settings.authorMode ? [...NAV.slice(0, -1), { id: 'author', icon: 'crown', label: 'Автор' }, { id: 'studio', icon: 'film', label: 'Студия' }, NAV[NAV.length - 1]] : NAV;
   const go = (p) => { setPage(p); };
@@ -172,8 +182,9 @@ export default function App() {
 
   return (
     <div className={'app' + (settings.animations === false ? ' no-anim' : '') + (playing ? ' playing' : '')} style={profile.equip.theme && THEMES[profile.equip.theme] ? THEMES[profile.equip.theme] : undefined}>
-      <SceneHost scene={scene} profile={profile} author={!!settings.authorMode} nick={account ? account.name : null} onSave={onGameSave} onReward={onReward} onXp={onXp} mode={editor ? 'idle' : gmode} best={(settings.gameBest || {})[scene.game ? scene.game.id : ''] || 0} onOver={onGameOver} paused={gameState.state === 'running' || !!editor} animations={settings.animations !== false} hourOverride={settings.theme === 'day' ? 12 : settings.theme === 'night' ? 23 : settings.theme === 'evening' ? 19.2 : null} />
+      {!playing && !editor && settings.orbit !== false && bg === 'random' ? <Orbit mode={leaving || ['preparing','starting','running'].includes(gameState.state) ? 'night' : page==='home'?'flight':'workshop'} /> : <SceneHost scene={scene} profile={profile} author={!!settings.authorMode} nick={account ? account.name : null} onSave={onGameSave} onReward={onReward} onXp={onXp} mode={editor ? 'idle' : gmode} best={(settings.gameBest || {})[scene.game ? scene.game.id : ''] || 0} onOver={onGameOver} paused={gameState.state === 'running' || !!editor} animations={settings.animations !== false} hourOverride={settings.theme === 'day' ? 12 : settings.theme === 'night' ? 23 : settings.theme === 'evening' ? 19.2 : null} />}
       <TitleBar />
+      {picker && <Profiles close={()=>setPicker(false)}/>}
       {rewardsOpen && <RewardsModal profile={profile} onScene={chooseScene} onClose={() => setRewardsOpen(false)} />}
       {playing && scene.game && !editor && <GameOverlay game={scene.game} mode={gmode} result={gresult} onExit={exitGame} onRetry={() => { setGresult(null); setGmode('play'); }} />}
       {editor ? (
@@ -184,10 +195,14 @@ export default function App() {
             <div className="brand" onClick={() => go('home')}>
               <img src="./icon.png" alt="" />
               <div>
-                <div className="brand-name">Villagers</div>
+                <div className="brand-name">Space</div>
                 <div className="brand-sub">Launcher</div>
               </div>
             </div>
+            <button className="switch-world" onClick={()=>setPicker(true)}>
+              <strong>{settings.local?settings.localName:settings.sky ? 'NotYourSpace · 1.20.1' : 'Villagers · 1.21.1'}</strong>
+              <small>{settings.local||settings.sky ? 'Сменить сборку  ›' : 'Новая сборка · Forge 1.20.1  ›'}</small>
+            </button>
             <nav>
               {nav.map((n) => (
                 <button key={n.id} className={'nav' + (page === n.id ? ' on' : '')} onClick={() => go(n.id)}>
@@ -317,4 +332,39 @@ export default function App() {
       <Toasts />
     </div>
   );
+}
+
+function Profiles({close}){
+  const [items,set]=useState([]),[name,rename]=useState(''),[forge,version]=useState(true),[error,fail]=useState(''),[busy,wait]=useState(false);
+  useEffect(()=>{
+    call('settings:profiles').then(set).catch(e=>fail(e.message));
+    const key=e=>{if(e.key==='Escape')close()};
+    window.addEventListener('keydown',key);return ()=>window.removeEventListener('keydown',key);
+  },[]);
+  async function pick(data){
+    wait(true);fail('');
+    try{await call('settings:switch',data)}catch(e){fail(e.message)}finally{wait(false)}
+  }
+  return <div className="space-shade" onClick={close}>
+    <section role="dialog" aria-modal="true" aria-label="Сборки" className="space-picker" onClick={e=>e.stopPropagation()}>
+      <button className="btn ghost" style={{float:'right'}} onClick={close} aria-label="Закрыть">✕</button>
+      <h2>Сборки</h2>
+      <p>При смене сборки SpaceLauncher перезапустится. Папку можно изменить в настройках.</p>
+      <div className="space-list">{items.map(v=><button key={v.id} className={'space-card '+v.id} disabled={busy||v.active} onClick={()=>pick({id:v.id})}>
+        <b>{v.name}</b><span>{v.forge?'Forge 1.20.1':'NeoForge 1.21.1'}</span>
+        <em>{v.active?'Выбрана':v.dir?'Открыть ›':'Выбрать папку ›'}</em>
+        <small title={v.dir}>{v.dir||'Нужна новая пустая папка и код доступа'}</small>
+      </button>)}</div>
+      <h3>Своя сборка</h3>
+      <p>Выбери папку с mods. Локальные моды останутся у тебя, без синхронизации с GitHub.</p>
+      <form onSubmit={e=>{e.preventDefault();pick({custom:{name,forge}})}}>
+        <input className="input" placeholder="Название" maxLength={48} value={name} onChange={e=>rename(e.target.value)}/>
+        <select className="input" value={forge?'f':'n'} onChange={e=>version(e.target.value==='f')}>
+          <option value="f">Forge 1.20.1 · 47.4.10</option><option value="n">NeoForge 1.21.1 · 21.1.250</option>
+        </select>
+        <button className="btn primary" disabled={!name.trim()||busy}>+ Папка</button>
+      </form>
+      {error&&<p role="alert" style={{color:'#ffba9c'}}>{error}</p>}
+    </section>
+  </div>
 }

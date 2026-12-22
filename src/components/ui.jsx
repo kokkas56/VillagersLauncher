@@ -10,7 +10,7 @@ export function TitleBar() {
     <div className="titlebar">
       <div className="tb-drag">
         <img src="./icon.png" alt="" className="tb-icon" />
-        <span className="tb-title">VillagersLauncher</span>
+        <span className="tb-title">SpaceLauncher</span>
       </div>
       <div className="tb-btns">
         <button onClick={win.minimize} aria-label="minimize"><Icon name="min" size={12} /></button>

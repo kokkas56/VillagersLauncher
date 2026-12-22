@@ -32,6 +32,10 @@ const ymOf = (d) => new Date(d || Date.now()).toISOString().slice(0, 7);
 function packRepo() { return store.get().packRepo; }
 
 async function ghJson(method, url, token, body, extra) {
+  if(method==='PUT' && store.get().sky && url==='/repos/kokkas56/NotYourSpace-delivery/contents/early-keys.json' && store.get().authorMode) {
+    const channel=await require('./archive.cjs').connect('kokkas56/NotYourSpace-delivery');
+    return channel.api(method,url,null,body);
+  }
   const res = await netu.fetchRaw(url.startsWith('http') ? url : 'https://api.github.com' + url, {
     method,
     signal: AbortSignal.timeout(20000),
@@ -201,7 +205,10 @@ async function redeem(code) {
     if (has.length && !has.some((r) => { try { return check(decrypt(c.key, unb64(r.wm))) === r.check; } catch (_) { return false; } })) throw new Error('Код не подходит');
     what = 'Все ранние версии за ' + c.ym + (has.length ? '' : ' (откроются, когда выйдут)');
   } else {
-    const ok = (k.master && k.master.id === c.id && k.master.check === check(c.key)) || rels.some((x) => x.mid === c.id);
+    const ok = (k.master && k.master.id === c.id && k.master.check === check(c.key)) || rels.some(x => {
+      if(x.mid!==c.id) return false;
+      try { return check(decrypt(c.key,unb64(x.wf)))===x.check; } catch { return false; }
+    });
     if (!ok) throw new Error('Код не подходит');
     what = 'Все ранние версии';
   }
@@ -248,14 +255,16 @@ async function versionCode(tag) {
 async function prepareRelease(tag, version, info) {
   let m = masterNow();
   if (!m) { await newMaster(); m = masterNow(); }
-  const kr = crypto.randomBytes(32);
   const master = unb64(m.key);
+  const saved=info.resume;
+  const kr = saved?decrypt(master,unb64(saved.wf)):crypto.randomBytes(32);
+  if(saved&&check(kr)!==saved.check)throw Error('Ключ черновика не совпадает');
   const month = ymOf();
-  const entry = {
+  const entry = saved || {
     version, title: info.title || '', date: new Date().toISOString(), freeAt: info.freeAt || null, month, opened: false,
     mid: m.id, check: check(kr), wf: b64(encrypt(master, kr)), wm: b64(encrypt(monthKey(master, month), kr))
   };
-  return { key: kr, entry, commit: () => writeKeys((k) => { k.releases[tag] = entry; return k; }, 'Ранний выпуск ' + tag) };
+  return { key: kr, entry, commit: () => writeKeys((k) => { if(store.get().sky) k.master={id:m.id,check:check(master)}; k.releases[tag] = entry; return k; }, 'Ранний выпуск ' + tag) };
 }
 
 async function authorReleases() {

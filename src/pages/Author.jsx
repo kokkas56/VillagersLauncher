@@ -244,7 +244,7 @@ export default function Author() {
   const [text, setText] = useState('');
   const [publishing, setPublishing] = useState(false);
   const [noNews, setNoNews] = useState(false);
-  const [earlyOn, setEarlyOn] = useState(false);
+  const [earlyOn, setEarlyOn] = useState(!!settings.sky);
   const [earlyTarget, setEarlyTarget] = useState('');
   const [earlyOpen, setEarlyOpen] = useState([]);
   useEffect(() => { if (earlyOn) call('early:authorReleases').then((l) => setEarlyOpen((l || []).filter((r) => !r.hidden).sort((a, b) => b.version - a.version))).catch(() => {}); }, [earlyOn]);
@@ -290,7 +290,7 @@ export default function Author() {
     if (noNews && !n && !optChanged && !earlyOn) { toast(t('Нечего заливать: изменений нет, а новость выключена'), 'warn'); return; }
     setPublishing(true);
     try {
-      const r = await call('pack:publish', { title: title.trim(), text: text.trim(), noNews, early: earlyOn, freeAt: earlyOn ? freeAt : null, replaceTag: earlyOn && earlyTarget ? earlyTarget : null });
+      const r = await call('pack:publish', { target:settings.sky?'forge':'neo',source:settings.authorSourceDir,title: title.trim(), text: text.trim(), noNews, early: earlyOn, freeAt: earlyOn ? freeAt : null, replaceTag: earlyOn && earlyTarget ? earlyTarget : null });
       if (r.newsOnly) {
         toast(t(r.message || 'Изменений в файлах нет — новость опубликована без новой версии'), 'ok', 9000);
         setTitle(''); setText('');
@@ -317,6 +317,13 @@ export default function Author() {
         <h2><Icon name="crown" size={22} /> {t('Автор сборки')}</h2>
         <div className="grow" />
         <button className="btn ghost" onClick={scan} disabled={loading}><Icon name="refresh" /> {loading ? t('Сканирую…') : t('Пересканировать')}</button>
+      </div>
+      <div style={{display:'flex',gap:10,alignItems:'center',marginBottom:12}}>
+        <b>Выпуск для</b>
+        {[['neo','MineVillagers · 1.21.1'],['forge','NotYourSpace · 1.20.1']].map(([id,label])=><button key={id}
+          className={'btn '+((settings.sky?'forge':'neo')===id?'primary':'ghost')} disabled={publishing}
+          onClick={()=>{if((settings.sky?'forge':'neo')!==id)call('settings:switch',{id,author:true}).catch(e=>toast(e.message,'error'))}}>{label}</button>)}
+        <small className="muted" title={settings.authorSourceDir} style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}}>{settings.authorSourceDir}</small>
       </div>
       {(progress || scanP) && <Progress p={progress || scanP} />}
 
@@ -374,8 +381,8 @@ export default function Author() {
             ) : (
               <div className="form">
                 <label className="check"><input type="checkbox" checked={noNews} onChange={(e) => setNoNews(e.target.checked)} /> {t('Без новости (тихое обновление)')}</label>
-                <label className="check"><input type="checkbox" checked={earlyOn} onChange={(e) => setEarlyOn(e.target.checked)} /> {t('Ранний доступ (сначала только для поддержавших)')}</label>
-                {earlyOn && earlyOpen.length > 0 && (
+                <label className="check"><input type="checkbox" disabled={settings.sky} checked={earlyOn} onChange={(e) => setEarlyOn(e.target.checked)} /> {t('Ранний доступ (сначала только для поддержавших)')}</label>
+                {!settings.sky && earlyOn && earlyOpen.length > 0 && (
                   <label>{t('Куда')}
                     <select className="input" value={earlyTarget} onChange={(e) => setEarlyTarget(e.target.value)}>
                       <option value="">{t('Новый ранний выпуск')}</option>
@@ -384,7 +391,7 @@ export default function Author() {
                   </label>
                 )}
                 {earlyOn && earlyTarget && <small className="muted">{t('Изменения добавятся в этот же выпуск: тот же номер, те же коды. У поддержавших он просто обновится.')}</small>}
-                {earlyOn && <label>{t('Открыть всем')}<input className="input" type="date" value={freeAt} onChange={(e) => setFreeAt(e.target.value)} /></label>}
+                {!settings.sky && earlyOn && <label>{t('Открыть всем')}<input className="input" type="date" value={freeAt} onChange={(e) => setFreeAt(e.target.value)} /></label>}
                 <label>{t('Заголовок')}<input className="input" placeholder={noNews ? t('Необязательно — увидишь только ты') : t('Например: Жители строят теплицы')} value={title} onChange={(e) => setTitle(e.target.value)} /></label>
                 {!noNews && <label>{t('Что нового (увидят все в новостях)')}<textarea className="input" rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={t('Коротко опиши изменения…')} /></label>}
                 {noNews && <small className="muted">{t('Сборка обновится у всех, но в новостях записи не будет. Потом её можно показать в списке «Новости» ниже.')}</small>}
@@ -405,7 +412,7 @@ export default function Author() {
                 <button className="btn" onClick={async () => { const d = await call('dialog:pickFolder', settings.authorSourceDir); if (d) saveSettings({ authorSourceDir: d }); }}>{t('Выбрать')}</button>
               </div>
             </div>
-            <div className="field"><span>{t('Репозиторий сборки')}</span><input className="input mono" value={settings.packRepo} onChange={(e) => saveSettings({ packRepo: e.target.value })} /></div>
+            <div className="field"><span>{t('Репозиторий сборки')}</span><input className="input mono" readOnly value={settings.packRepo} onChange={(e) => saveSettings({ packRepo: e.target.value })} /></div>
             <div className="field"><span>{t('Что заливать')}</span>
               <div className="seg">
                 <button className={(settings.packMode || 'full') === 'full' ? 'on' : ''} onClick={() => saveSettings({ packMode: 'full' }).then(scan)}>{t('Всю папку игры')}</button>
@@ -417,7 +424,7 @@ export default function Author() {
             <div className="field"><span>{t('Не отправлять (маски)')}</span><textarea className="input mono" rows={4} value={settings.ignore.join('\n')} onChange={(e) => saveSettings({ ignore: e.target.value.split('\n').map((x) => x.trim()).filter(Boolean) })} /></div>
             <div className="row">
               <div className="field"><span>Minecraft</span><input className="input mono" value={settings.minecraftVersion} onChange={(e) => saveSettings({ minecraftVersion: e.target.value })} /></div>
-              <div className="field"><span>NeoForge</span><input className="input mono" value={settings.neoforgeVersion} onChange={(e) => saveSettings({ neoforgeVersion: e.target.value })} /></div>
+              <div className="field"><span>{settings.sky ? "Forge" : "NeoForge"}</span><input className="input mono" readOnly={settings.sky} value={settings.neoforgeVersion} onChange={(e) => saveSettings({ neoforgeVersion: e.target.value })} /></div>
             </div>
             <div className="field"><span>{t('Сервера для всех (адрес на строку, «Имя = адрес»)')}</span>
               <textarea className="input mono" rows={2} value={(settings.publishServers || []).map((s) => (s.name && s.name !== s.address ? `${s.name} = ${s.address}` : s.address)).join('\n')}

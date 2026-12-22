@@ -6,6 +6,7 @@ const netu = require('./net.cjs');
 const early = require('./early.cjs');
 
 const SCHEMA = 1;
+const sky = require('./sky.cjs');
 
 // ---------- маски игнора (как в .gitignore, упрощённо) ----------
 function globToRe(glob) {
@@ -90,6 +91,7 @@ function walkFiltered(root, rel, out, skipDir) {
 }
 
 function listSourceFiles(dir, s = store.get()) {
+  if (s.sky) return sky.source(dir);
   const f = packFilters(s);
   const rels = [];
   if (f.full) {
@@ -131,7 +133,7 @@ async function scanSource(dir, onProgress) {
   const out = [];
   let i = 0;
   for (const it of files) {
-    const abs = path.join(dir, it.path);
+    const abs = it.abs || path.join(dir, it.path);
     let st;
     try { st = fs.statSync(abs); } catch (_) { continue; }
     const e = { path: it.path, size: st.size, sha1: await cache.sha1(abs) };
@@ -147,6 +149,7 @@ async function scanSource(dir, onProgress) {
 function repo() { return store.get().packRepo; }
 
 async function latestManifest() {
+  if(store.get().sky) return early.latest();
   const res = await netu.fetchRaw(`https://github.com/${repo()}/releases/latest/download/manifest.json`);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error('Не удалось получить сборку: HTTP ' + res.status);
@@ -155,7 +158,13 @@ async function latestManifest() {
 
 /** Что ставить игроку: закреплённая версия (публичная или ранняя), иначе новейшая из публичной и ранней (если есть доступ). */
 async function chosenManifest() {
+  if(store.get().local)return null;
   const s = store.get();
+  if(s.sky) {
+    const m = s.pinnedPackVersion && s.pinnedEarly ? await early.manifest(s.pinnedPackVersion) : await early.latest();
+    if(!m) throw Object.assign(Error('NotYourSpace · нужен код доступа или выпуск ещё не опубликован'),{code:'closed'});
+    return m;
+  }
   if (s.pinnedPackVersion) {
     if (s.pinnedEarly) { try { return await early.manifest(s.pinnedPackVersion); } catch (_) { return manifestByTag(String(s.pinnedPackVersion).replace('early-', 'pack-')); } }
     if (await publicClosed() && !pack_isAuthor()) { let acc = false; try { acc = !!(await early.status()).access; } catch (_) {} if (!acc) { const err = new Error('Сборка сейчас доступна только по раннему доступу.'); err.code = 'closed'; throw err; } }
@@ -261,6 +270,7 @@ async function dropDrafts(R, tag, token) {
 }
 
 async function listReleases() {
+  if(store.get().local||store.get().sky)return [];
   const token = store.getSecret('githubToken');
   const list = await gh('GET', `/repos/${repo()}/releases?per_page=50`, token);
   let latestId = null;
@@ -283,7 +293,7 @@ function writeState(gameDir, st) {
 
 function isAuthorHome(gameDir) {
   const s = store.get();
-  return s.authorMode && path.resolve(gameDir).toLowerCase() === path.resolve(s.authorSourceDir).toLowerCase();
+  return s.local || s.authorMode && path.resolve(gameDir).toLowerCase() === path.resolve(s.authorSourceDir).toLowerCase();
 }
 
 async function sync(manifest, gameDir, progress, { verify = false } = {}) {
@@ -291,7 +301,9 @@ async function sync(manifest, gameDir, progress, { verify = false } = {}) {
   const s = store.get();
   const st = readState(gameDir);
   const cache = hashCache(gameDir);
-  const strict = new Set(manifest.strictDirs || s.strictDirs);
+  if(manifest.minecraft!==s.minecraftVersion) throw Error('Сборка другого профиля');
+  const stage=s.sky ? await sky.stage(manifest,gameDir,progress,verify) : null;
+  const strict = new Set(s.sky ? ['mods'] : manifest.strictDirs || s.strictDirs);
   const disabled = new Set(s.disabledOptional || []);
   const backupRoot = path.join(gameDir, '.villagers', 'backup', new Date().toISOString().replace(/[:.]/g, '-'));
   const toGet = [];
@@ -355,7 +367,14 @@ async function sync(manifest, gameDir, progress, { verify = false } = {}) {
     }
   }
   cache.save();
-  if (toGet.length) {
+  if(stage){
+    for(const f of toGet){
+      const src=path.join(stage,f.path);
+      if(!fs.existsSync(src) && fs.existsSync(f.file) && await netu.fileOk(f.file,f.sha1,f.size)) continue;
+      fs.mkdirSync(path.dirname(f.file),{recursive:true});
+      fs.renameSync(src,f.file);
+    }
+  } else if (toGet.length) {
     // ранние выпуски: адреса в манифесте меняются на подписанные ссылки хранилища (на час)
     const items = await early.resolveDecrypt(toGet.map((f) => ({ url: f.url, file: f.file, sha1: f.sha1, size: f.size, name: f.path, enc: f.enc })));
     await netu.downloadAll(items, {
@@ -444,6 +463,16 @@ async function publish({ title, text, noNews, early: isEarly, freeAt, replaceTag
   const s = store.get();
   const token = store.getSecret('githubToken');
   if (!token) throw new Error('Добавь токен GitHub в разделе «Автор»');
+  if(s.local||!s.authorMode) throw Error('Только автор сборки');
+  await checkToken(token);
+  if(s.sky) {
+    const archive='kokkas56/NotYourSpace-pack';
+    const connect=require('./archive.cjs').connect;
+    const priv=await connect(),pub=await connect('kokkas56/NotYourSpace-delivery');
+    return sky.publish({title,text},s,token,progress,
+      (m,u,...a)=>(u.startsWith('/repos/'+archive)?priv:pub).api(m,u,...a),
+      (n,...a)=>(n===archive?priv:pub).upload(n,...a),scanSource);
+  }
   const R = repo();
   // файлы ранних выпусков (зашифрованные, метки early-N): бесплатные их не откроют
   const isEarlyFile = (p) => !!(p && (p.enc || (p.url && p.url.includes('/releases/download/early-'))));
@@ -654,6 +683,7 @@ async function authorEarlyManifest(tag) {
  * меняются на открытые; зашифрованный выпуск удаляется. Более старые ранние открываются раньше — по порядку.
  */
 async function openEarly(tag, progress = () => {}) {
+  if(store.get().sky) throw Error('NotYourSpace доступна только по коду');
   const token = store.getSecret('githubToken');
   if (!token) throw new Error('Нужен токен GitHub');
   const all = await authorEarlyReleases();
@@ -710,6 +740,7 @@ async function openEarly(tag, progress = () => {}) {
 /** Автор: уже открытый выпуск pack-N → снова ранний доступ (early-N, файлы этого выпуска зашифрованы).
  *  У кого версия уже скачана — играют дальше; скачать её смогут только с кодом. Обратное — openEarly. */
 async function closeToEarly(tag, progress = () => {}) {
+  if(store.get().sky) throw Error('NotYourSpace доступна только по коду');
   const token = needToken();
   const pub = repo();
   const pr = await gh('GET', `/repos/${pub}/releases/tags/${tag}`, token);
@@ -761,6 +792,7 @@ async function closeToEarly(tag, progress = () => {}) {
 
 /** Автор: открыть всем ранние выпуски, чья дата наступила (при запуске лаунчера автора). */
 async function openDue(progress) {
+  if(store.get().sky) return [];
   if (!store.get().authorMode || !store.getSecret('githubToken') || !early.masters().length) return [];
   const today = new Date().toISOString().slice(0, 10);
   const due = (await authorEarlyReleases()).filter((r) => !r.hidden && r.freeAt && r.freeAt <= today).sort((a, b) => a.version - b.version);
@@ -770,6 +802,7 @@ async function openDue(progress) {
 }
 
 async function setEarlyFreeAt(tag, freeAt) {
+  if(store.get().sky) throw Error('NotYourSpace доступна только по коду');
   await early.updateRelease(tag, { freeAt: freeAt || null });
   try { const c = await early.config(true); const r = (await authorEarlyReleases()).find((x) => x.tag === tag); if (c.latest && r && c.latest.version === r.version) await early.setConfig({ latest: { ...c.latest, freeAt: freeAt || null } }); } catch (_) {}
   return true;
@@ -979,6 +1012,7 @@ async function renameRelease(releaseId, name, body) {
 }
 
 async function checkToken(token) {
+  if((await gh('GET','/user',token)).login!=='kokkas56') throw Error('Публикация разрешена только kokkas56');
   const r = await gh('GET', `/repos/${repo()}`, token);
   if (!r.permissions || !r.permissions.push) throw new Error('У токена нет права записи в ' + repo());
   return { ok: true, repo: r.full_name };

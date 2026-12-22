@@ -8,7 +8,7 @@ const DATA_DIR = path.join(app.getPath('appData'), 'VillagersLauncher');
 const RUNTIME_DIR = path.join(DATA_DIR, 'runtime');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+
 const SECRETS_FILE = path.join(DATA_DIR, 'secrets.bin');
 
 const totalMb = Math.floor(os.totalmem() / 1024 / 1024);
@@ -128,6 +128,8 @@ const DEFAULTS = {
   serverGame: {}
 };
 
+const profiles = require('./profiles.cjs').init(DATA_DIR, DEFAULTS);
+const SETTINGS_FILE = profiles.file;
 let settings = { ...DEFAULTS };
 try {
   if (fs.existsSync(SETTINGS_FILE)) {
@@ -145,7 +147,7 @@ try {
   } else if (fs.existsSync('C:\\Games\\MINEVILLAGERS\\Исходники')) {
     // Компьютер автора: игра и исходники модов уже лежат здесь
     settings.gameDir = 'C:\\Games\\MINEVILLAGERS';
-    settings.authorMode = true;
+    settings.authorMode = false;
   }
 } catch (e) {
   console.error('settings read failed', e);
@@ -162,9 +164,20 @@ function save() {
   fs.renameSync(tmp, SETTINGS_FILE);
 }
 
+settings.sky = profiles.sky;
+settings.local=profiles.local;
+if(profiles.local){settings.authorMode=false; profiles.validate(settings)}
+else if (profiles.sky) {
+  if (!fs.existsSync(SETTINGS_FILE) || settings.packRepo !== require('./profiles.cjs').repo) throw Error('Нет настроек Forge');
+  profiles.validate(settings);
+}
 function get() { return settings; }
 function set(patch) {
-  settings = { ...settings, ...patch };
+  const next = { ...settings, ...patch, sky: profiles.sky,local:profiles.local };
+  if(profiles.local){next.authorMode=false;next.authorSourceDir=next.gameDir;next.autoUpdatePack=false}
+  if (next.gameDir !== settings.gameDir || next.authorSourceDir !== settings.authorSourceDir) profiles.validate(next);
+  if(next.packRepo !== settings.packRepo || next.minecraftVersion !== settings.minecraftVersion || (profiles.sky && next.neoforgeVersion !== '47.4.10')) throw Error('Версия и репозиторий задаются профилем');
+  settings = next;
   save();
   return settings;
 }
@@ -200,4 +213,4 @@ function setSecret(key, value) {
   writeSecrets(s);
 }
 
-module.exports = { DATA_DIR, RUNTIME_DIR, DEFAULTS, get, set, save, getSecret, setSecret, totalMb };
+module.exports = { profiles, DATA_DIR, RUNTIME_DIR, DEFAULTS, get, set, save, getSecret, setSecret, totalMb };

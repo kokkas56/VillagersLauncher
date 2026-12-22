@@ -8,7 +8,9 @@ import SkinPreview from '../components/SkinPreview.jsx';
 import { defaultSkinDataUrl } from '../editor/templates.js';
 
 export default function Home({ go, openAccounts, openDonate, playGame, sceneId, scenes, chooseScene, openRewards, skin }) {
-  const { t, lang, settings, account, pack, progress, gameState, busyState, toast, refreshAccounts, checkUpdates, checking } = useApp();
+  const { t, lang, settings, account, pack, progress, gameState, busyState, toast, refreshAccounts, refreshPack, checkUpdates, checking } = useApp();
+  const [access,setAccess]=useState('');
+  const [redeeming,setRedeeming]=useState(false);
   const [servers, setServers] = useState([]);
   const [fallbackSkin] = useState(() => defaultSkinDataUrl());
 
@@ -37,26 +39,42 @@ export default function Home({ go, openAccounts, openDonate, playGame, sceneId, 
   const needUpdate = latest && state && state.version && state.version !== latest.version && !pack.authorHome && !settings.pinnedPackVersion;
   const news = (latest && latest.changelog) || [];
 
+  const firstAccess=!settings.local && settings.sky && pack && !pack.authorHome && !latest && !state?.version && !preparing && !running;
+  const redeem=async event=>{
+    event.preventDefault();
+    if(redeeming || !access.trim())return;
+    setRedeeming(true);
+    try {
+      await call('early:redeem',access.trim());
+      setAccess('');
+      await refreshPack();
+    } catch(e) {toast(e.message,'error');}
+    finally {setRedeeming(false);}
+  };
   let playLabel = t('Играть');
   if (running) playLabel = gameState.state === 'starting' ? t('Запускается…') : t('В игре');
   else if (otherWork) playLabel = busyState.what === 'publish' ? t('Идёт заливка…') : t('Проверяю файлы…');
   else if (preparing) playLabel = t('Подготовка…');
-  else if (!state || !state.version) playLabel = pack && pack.authorHome ? t('Играть') : t('Установить и играть');
+  else if (!state || !state.version) playLabel = pack && (pack.authorHome||pack.local) ? t('Играть') : t('Установить и играть');
   else if (needUpdate) playLabel = t('Обновить и играть');
 
   return (
     <div className="home">
       <div className="home-hero">
         <div className="hero-text">
-          <div className="hero-kicker"><Icon name="emerald" size={14} /> MineVillagers · {latest ? `${t('сборка')} #${latest.version}` : 'NeoForge 1.21.1'}</div>
+          <div className="hero-kicker"><Icon name="emerald" size={14} /> {settings.local ? settings.localName : settings.sky ? "NotYourSpace" : "MineVillagers"} · {latest ? `${t('сборка')} #${latest.version}` : settings.sky ? 'Forge 1.20.1' : 'NeoForge 1.21.1'}</div>
           <h1 className="hero-title">
-            <span>Villagers</span>
-            <span className="gold">Launcher</span>
+             {settings.local ? <span>Space</span> : settings.sky ? <img alt="NotYourSpace" src="./title.png" style={{width:'min(30vw,370px)'}}/> : <><span>Space</span>
+            <span className="gold">Launcher</span></>}
           </h1>
-          <p className="hero-sub">{t('Авторская сборка Кокка: живые деревни, сезоны, ночи и свои моды. Один клик — и ты в игре.')}</p>
+          <p className="hero-sub">{settings.local?'Локальная сборка · '+settings.localName:settings.sky ? 'Дирижабли, механизмы Create и полёты к другим планетам.' : t('Авторская сборка Кокка: живые деревни, сезоны, ночи и свои моды. Один клик — и ты в игре.')}</p>
 
+          {firstAccess && <form className="play-row" onSubmit={redeem}>
+            <input className="input" type="password" autoComplete="off" aria-label="Код доступа к сборке" placeholder="Код друга VKF…" style={{width:205}} value={access} onChange={e=>setAccess(e.target.value)}/>
+            <button type="submit" className="btn primary" disabled={!access.trim()||redeeming}>{redeeming?'Проверяю…':'Открыть доступ'}</button>
+          </form>}
           <div className="play-row">
-            <button className={'play-btn' + (running ? ' running' : '') + (preparing ? ' busy' : '')} disabled={preparing || running} title={otherWork && busyState.what === 'publish' ? t('Играть можно будет, когда сборка зальётся') : undefined} onClick={() => play(undefined, needUpdate ? { update: true } : undefined)}>
+            <button className={'play-btn' + (running ? ' running' : '') + (preparing ? ' busy' : '')} disabled={preparing || running || !!firstAccess} title={otherWork && busyState.what === 'publish' ? t('Играть можно будет, когда сборка зальётся') : undefined} onClick={() => play(undefined, needUpdate ? { update: true } : undefined)}>
               <span className="play-glow" />
               <Icon name={running ? 'check' : 'play'} size={22} />
               <span>{playLabel}</span>
@@ -74,7 +92,7 @@ export default function Home({ go, openAccounts, openDonate, playGame, sceneId, 
                 {pack && pack.latestEarly && <span className="pill gold" title={t('Эта версия пока только для поддержавших сборку')}><Icon name="star" size={12} /> {t('ранний доступ')}</span>}
                 {latest && !needUpdate && state && state.version === latest.version && <span className="pill"><Icon name="check" size={12} /> {t('Сборка актуальна')}</span>}
                 {latest && (!state || !state.version) && !pack.authorHome && <span className="pill">{t('Будет скачано')} ~{fmtBytes(latest.size)}</span>}
-                {pack && pack.error && <span className="pill warn">{t('Нет связи с сервером сборки')}</span>}
+                {pack && pack.error && <span className="pill warn">{settings.sky ? pack.error : t('Нет связи с сервером сборки')}</span>}
                 {settings.playTimeMs ? <span className="pill"><Icon name="star" size={12} /> {t('Наиграно')} {fmtDuration(settings.playTimeMs, lang)}</span> : null}
               </div>
             )}

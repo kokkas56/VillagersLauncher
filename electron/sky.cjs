@@ -1,0 +1,156 @@
+// Код выпуска хранится в early.cjs. Каждый выпуск самодостаточен.
+const fs=require('fs'), path=require('path'), crypto=require('crypto');
+const {repo,dirs}=require('./profiles.cjs');
+const early=require('./early.cjs'), net=require('./net.cjs');
+const archive='kokkas56/NotYourSpace-pack';
+function check(f) {
+  const parts=f.path.split('/');
+  if(!dirs.includes(parts[0]) || parts.length<2 || parts.some(p=>!p || /[\\:\0]|[. ]$/.test(p))) throw Error('Недопустимый путь сборки');
+}
+function source(root) {
+  const out=[];
+  function walk(rel){
+    const file=path.join(root,rel);
+    if(!fs.existsSync(file)) return;
+    if(fs.lstatSync(file).isSymbolicLink()) throw Error('Ссылка в сборке: '+rel);
+    for(const de of fs.readdirSync(file,{withFileTypes:true})){
+      const r=rel+'/'+de.name;
+      if(de.name.startsWith('.') || de.isSymbolicLink()) continue;
+      if(de.isDirectory()){walk(r);continue}
+      if(!de.isFile() || /(?:\.disabled|\.bak|\.log|\.part|\.key|\.pem|\.old|\.tmp|\.exe|\.cmd|\.ps1|\.bat|\.txt~)$/i.test(r)) continue;
+      if(/^mods\//.test(r) && !/^mods\/[^/]+\.jar$/i.test(r)) continue;
+      if(/^shaderpacks\//.test(r) && !/^shaderpacks\/ItsNotYourSpace[^/]*\.zip$/i.test(r)) continue;
+      if(/^config\//.test(r) && !/^config\/(?:fancymenu|ftbquests|openloader|paxi)\//i.test(r)){
+        // Личные настройки из рабочей игры никогда не экспортируются.
+        continue;
+      }
+      out.push({path:r,seed:false});
+    }
+  }
+  dirs.forEach(walk);
+  const preset=path.join(root,'.villagers','defaults');
+  if(!fs.existsSync(preset)) throw new Error('В источнике отсутствует список начальных настроек .villagers/defaults');
+  {
+    const defaults=JSON.parse(fs.readFileSync(preset,'utf8'));
+    for(const name of defaults){
+      const f={path:name,seed:true};check(f);
+      if(!name.startsWith('config/') || out.some(o=>o.path===name)) continue;
+      const abs=path.join(root,'.villagers','preset',name);
+      if(!fs.existsSync(abs)) throw new Error('Отсутствует начальная настройка '+name);
+      out.push({...f,abs});
+    }
+  }
+  return out;
+}
+const digest=b=>crypto.createHash('sha1').update(b).digest('hex');
+function groups(files) {
+  const result=[];
+  let part, size=0;
+  for(const f of files){
+    check(f);
+    if(!part || size+f.size>32*1024*1024) {part=[];result.push(part);size=0}
+    f.part=result.length;f.offset=size;size+=f.size;part.push(f);
+  }
+  return result;
+}
+async function publish({title,text},s,token,progress,api,upload,scan) {
+  if(!s.authorMode || !token || !early.masterNow()) throw Error('Для публикации нужен токен автора и действующий мастер-ключ VKF');
+  const get=route=>api('GET','/repos/'+route,token);
+  for(const name of [archive,repo]) {
+    const meta=await get(name);
+    if(meta.full_name!==name || meta.private!==(name===archive) || !meta.permissions?.push) throw Error('Проверь видимость и права на '+name);
+  }
+  const rels=await get(repo+'/releases?per_page=100');
+  const partial=rels.find(r=>r.draft && r.name===title && r.body===text && /^early-\d+$/.test(r.tag_name));
+  const version=partial?Number(partial.tag_name.slice(6)):Math.max(0,...rels.map(r=>Number(r.tag_name.match(/^early-(\d+)$/)?.[1]||0)),...Object.values((await early.keys(true)).releases).map(r=>r.version))+1;
+  const tag='early-'+version, date=new Date().toISOString();
+  const cache=path.join(s.authorSourceDir,'.villagers','delivery',tag);
+  fs.mkdirSync(cache,{recursive:true});
+  const ticket=path.join(cache,'wrapped.json');
+  const resume=partial&&fs.existsSync(ticket)?JSON.parse(fs.readFileSync(ticket,'utf8')):null;
+  const prep=await early.prepareRelease(tag,version,{title,resume});
+  fs.writeFileSync(ticket,JSON.stringify(prep.entry));
+  const files=await scan(s.authorSourceDir,progress);
+  if(!files.some(f=>/^mods\/notyourspace-1\.20\.1.*\.jar$/i.test(f.path)) || files.some(f=>/^mods\/.*1\.21\.1.*\.jar$/i.test(f.path))) throw Error('Выбери папку Forge с NotYourSpace 1.20.1');
+  for(const f of files) if(s.authorOptional?.includes(f.path)) f.optional=true;
+  const parts=groups(files);
+  const manifest={schema:1,name:'NotYourSpace',version,tag,date,minecraft:'1.20.1',loader:{type:'forge',version:'47.4.10'},java:17,strictDirs:['mods'],syncDirs:dirs,files,early:{},changelog:[{version,title,text,date,added:[],removed:[],changed:[]}]};
+  const create=name=>api('POST','/repos/'+name+'/releases',token,{tag_name:tag,name:title||tag,body:text||'',draft:true,prerelease:true});
+  const drafts=await get(archive+'/releases?per_page=100');
+  const original=drafts.find(r=>r.draft && r.tag_name===tag && r.name===title)||await create(archive), channel=partial||await create(repo);
+  const put=async(name,rel,file,b)=>{
+    const a=await upload(name,rel,file,b,token);
+    if(a.size!==b.length || (a.digest && a.digest!=='sha256:'+crypto.createHash('sha256').update(b).digest('hex'))) throw Error('Ошибка проверки '+file);
+  };
+  const pair=async(file,b)=>{
+    const temp=path.join(cache,file+'.enc');
+    let blob;
+    if(resume&&fs.existsSync(temp)){
+      try{const prior=fs.readFileSync(temp);if(early.decrypt(prep.key,prior).equals(b))blob=prior}catch{}
+    }
+    if(!blob){blob=early.encrypt(prep.key,b);fs.writeFileSync(temp,blob)}
+    await Promise.all([put(archive,original,file,b),put(repo,channel,file+'.enc',blob)]);
+  };
+  const queue=parts.entries();
+  async function worker(){for(const [i,part] of queue){
+    progress({stage:'publish',text:'NotYourSpace · '+(i+1)+' / '+parts.length,bytes:i,total:parts.length});
+    const buf=Buffer.concat(part.map(f=>{
+      const b=fs.readFileSync(f.seed?path.join(s.authorSourceDir,'.villagers','preset',f.path):path.join(s.authorSourceDir,f.path));
+      if(digest(b)!==f.sha1) throw Error('Файл изменился при публикации: '+f.path);
+      return b;
+    }));
+    await pair('part-'+(i+1),buf);
+  }}
+  await Promise.all([worker(),worker()]);
+  const plain=Buffer.from(JSON.stringify(manifest));
+  await put(archive,original,'manifest.json',plain);
+  await put(repo,channel,'manifest.enc',early.encrypt(prep.key,plain));
+  for(const [name,r] of [[archive,original],[repo,channel]]) await api('PATCH','/repos/'+name+'/releases/'+r.id,token,{draft:false,prerelease:true,make_latest:'false'});
+  await prep.commit();
+  for(let n=1;n<=parts.length;n++)fs.rmSync(path.join(cache,'part-'+n+'.enc'),{force:true});
+  return {version,tag,early:true,message:'NotYourSpace #'+version+' · по коду'};
+}
+async function stage(manifest,dir,progress,verify) {
+  if(manifest.loader?.type!=='forge'||manifest.minecraft!=='1.20.1'||manifest.loader.version!=='47.4.10'||!/^early-\d+$/.test(manifest.tag)) throw Error('Чужая версия сборки');
+  const key=await early.keyFor(manifest.tag);
+  if(!key) throw Error('Нужен код выпуска');
+  const dest=path.join(dir,'.villagers','stage',manifest.tag);
+  const parts=new Map();
+  for(const f of manifest.files){
+    check(f);
+    if(!Number.isSafeInteger(f.part)||f.part<1) throw Error('Ошибка части');
+    const abs=path.join(dir,f.path);
+    if(fs.existsSync(abs)&&(f.seed || await net.fileOk(abs,f.sha1,f.size))) continue;
+    const staged=path.join(dest,f.path);
+    if(await net.fileOk(staged,f.sha1,f.size)) continue;
+    if(!parts.has(f.part)) parts.set(f.part,[]);
+    parts.get(f.part).push(f);
+  }
+  let i=0;
+  for(const [n,list] of parts){
+    progress({stage:'pack',text:'NotYourSpace · '+(++i)+' / '+parts.size,bytes:i-1,total:parts.size});
+    const url='https://github.com/'+repo+'/releases/download/'+manifest.tag+'/part-'+n+'.enc';
+    let blob;
+    for(let attempt=0;attempt<4;attempt++) {
+      try {
+        const r=await net.fetchRaw(url,{signal:AbortSignal.timeout(1200000)});
+        if(!r.ok) throw Error('HTTP '+r.status);
+        blob=Buffer.from(await r.arrayBuffer());
+        break;
+      } catch(err) {
+        if(attempt===3)throw Error('Не удалось скачать часть '+n+'. Нажми «Установить и играть» для продолжения. '+err.message);
+        progress({stage:'pack',text:'Повтор загрузки части '+n+' · '+(attempt+1)+'/3'});
+        await new Promise(resolve=>setTimeout(resolve,1000*2**attempt));
+      }
+    }
+    const raw=early.decrypt(key,blob);
+    for(const f of list){
+      const b=raw.subarray(f.offset,f.offset+f.size);
+      if(digest(b)!==f.sha1) throw Error('Не прошла проверка '+f.path);
+      const file=path.join(dest,f.path);
+      fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,b);
+    }
+  }
+  return dest;
+}
+module.exports={source,publish,stage,groups};

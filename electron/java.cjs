@@ -173,6 +173,7 @@ async function resolveJava(major, onProgress) {
   if (s.javaMode === 'custom' && s.javaPath) {
     const info = await probe(s.javaPath);
     if (!info) throw new Error('Выбранная Java не запускается: ' + s.javaPath);
+    if (major === 17 && info.major !== 17) throw Error('Для Forge выбери Java 17 или автоматический режим');
     if (info.major < major) throw new Error(`Нужна Java ${major}+, а выбрана Java ${info.major}. Поменяй в настройках или включи «Автоматически».`);
     return info.path;
   }

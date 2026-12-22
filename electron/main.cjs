@@ -5,6 +5,7 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 
+app.setPath('userData',path.join(app.getPath('appData'),'VillagersLauncher'));
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'vlimg', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }]);
@@ -40,8 +41,8 @@ function createWindow() {
     frame: false,
     show: false,
     backgroundColor: '#120d0a',
-    title: 'VillagersLauncher',
-    icon: path.join(__dirname, '..', 'build', 'icon.png'),
+    title: 'SpaceLauncher',
+    icon: path.join(__dirname, '..', 'dist', 'icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -96,8 +97,9 @@ app.whenReady().then(() => {
   if (store.get().relayHelp) tunnel(); // ретранслятор включится, как только окно туннеля будет готово
   // автор: ранние выпуски, чья дата наступила, открываются для всех сами
   setTimeout(async () => {
-    if (busy) return;
+    if (busy || store.get().local || store.get().sky || !store.get().authorMode || !store.getSecret('githubToken')) return;
     try {
+      await pack.checkToken(store.getSecret('githubToken'));
       setBusy('publish');
       const opened = await pack.openDue(progress);
       if (opened.length) send('toast', { text: 'Открыты для всех: ' + opened.join(', '), kind: 'ok' });
@@ -111,6 +113,12 @@ app.on('window-all-closed', () => { if (!game && !server.running()) app.quit(); 
 function handle(ch, fn) {
   ipcMain.handle(ch, async (_e, ...args) => {
     try {
+      const owner=/^(pack:(publish|closeToEarly|setNews|makeLatest|deleteRelease|hideRelease|renameRelease)|early:(setConfig|newMaster|importMaster|friendCode|monthCode|versionCode|open|freeAt|delete|author|authorReleases)|catalog:(save|remove))$/;
+      if(owner.test(ch)){
+        const token=store.getSecret('githubToken');
+        if(store.get().local||!store.get().authorMode||!token)throw Error('Только для автора');
+        await pack.checkToken(token);
+      }
       return { ok: true, data: await fn(...args) };
     } catch (e) {
       console.error(ch, e);
@@ -148,8 +156,39 @@ handle('sys:info', () => ({
   platform: process.platform,
   defaults: store.DEFAULTS
 }));
+handle('settings:profiles',()=>store.profiles.list());
+handle('settings:switch', async ({id,custom,author}={}) => {
+  if(author){if(!store.get().authorMode||custom||!['forge','neo'].includes(id))throw Error('Только автор');await pack.checkToken(store.getSecret('githubToken'))}
+  dirBusyCheck();
+  let dir;
+  if(custom){
+    const pick=await dialog.showOpenDialog(win,{title:'Своя сборка — папка с mods',properties:['openDirectory','createDirectory']});
+    if(pick.canceled)return false;
+    dir=pick.filePaths[0];
+  } else if(store.profiles.needsFolder(id)) {
+    const answer=await dialog.showMessageBox(win,{type:'info',title:'Новая сборка',message:'NotYourSpace  ·  Forge 1.20.1',
+      detail:'Выбери пустую папку вне Villagers. Старые миры и настройки останутся на месте. Лаунчер перезапустится. Сохранённый код друга подхватится автоматически. Новый код можно ввести в настройках сборки.'+(store.get().authorMode?' Для авторской сборки можно выбрать готовую папку game с NotYourSpace.':''),
+      buttons:['Выбрать папку','Отмена'],cancelId:1});
+    if(answer.response!==0) return false;
+    const pick=await dialog.showOpenDialog(win,{title:'NotYourSpace 1.20.1 — новая пустая папка',properties:['openDirectory','createDirectory']});
+    if(pick.canceled) return false;
+    dir=pick.filePaths[0];
+  }
+  dirBusyCheck();
+  store.profiles.select(store.get(),dir,id,custom);
+  if(author)fs.writeFileSync(path.join(store.DATA_DIR,'author-page'),id);
+  app.relaunch();
+  app.exit(0);
+});
+handle('settings:authorPage',()=>{
+  const marker=path.join(store.DATA_DIR,'author-page');
+  if(!fs.existsSync(marker))return false;
+  const id=fs.readFileSync(marker,'utf8');fs.unlinkSync(marker);
+  return store.get().authorMode&&store.profiles.current===id;
+});
 handle('settings:get', () => store.get());
-handle('settings:set', (patch) => {
+handle('settings:set', async (patch) => {
+  if(patch?.authorMode&&!store.get().authorMode) {const token=store.getSecret('githubToken');if(!token||store.get().local)throw Error('Только автор');await pack.checkToken(token)}
   const before = store.get();
   // игрок сам снова включил/выключил полный экран — забываем прошлый вылет
   if (patch && 'fullscreen' in patch && patch.fullscreen !== before.fullscreen) patch = { ...patch, fullscreenCrashed: false };
@@ -204,6 +243,7 @@ handle('ely:open', (url) => {
 // сборка
 handle('pack:info', async () => {
   const s = store.get();
+  if(s.local)return {state:{},latest:null,dir:dirStatus(),local:true};
   const state = pack.readState(s.gameDir);
   let latest = null;
   let error = null;
@@ -250,6 +290,12 @@ handle('pack:changes', async () => {
   try { return await pack.localChanges((p) => send('scan-progress', p)); } finally { send('scan-progress', null); }
 });
 handle('pack:publish', async (data) => {
+  const s=store.get();
+  if(data.target!==store.profiles.current||data.source!==s.authorSourceDir||s.local)throw Error('Профиль изменился. Обнови список файлов.');
+  const confirm=await dialog.showMessageBox(win,{type:'question',title:'SpaceLauncher',message:'Выпустить обновление для '+(s.sky?'NotYourSpace · Forge 1.20.1':'MineVillagers · NeoForge 1.21.1')+'?',
+    detail:[data.title,s.authorSourceDir,s.packRepo,s.sky?'Закрытый архив — kokkas56/NotYourSpace-pack. Публично доступны только зашифрованные части и описание.':''].filter(Boolean).join('\n'),buttons:['Выпустить','Отмена'],defaultId:1,cancelId:1});
+  if(confirm.response!==0)throw Error('Публикация отменена');
+  if(store.get().authorSourceDir!==data.source)throw Error('Изменилась папка сборки');
   if (busy) throw new Error(busyWhat === 'play' ? 'Игра запускается — подожди' : 'Лаунчер уже чем-то занят');
   if (game) throw new Error('Сначала закрой игру: пока она открыта, файлы сборки заняты');
   setBusy('publish');
@@ -630,7 +676,7 @@ function ensureTray() {
   try {
     const img = NI.createFromPath(path.join(__dirname, '..', 'dist', 'icon.png')).resize({ width: 16, height: 16 });
     tray = new Tray(img);
-    tray.setToolTip('VillagersLauncher — сервер');
+    tray.setToolTip('SpaceLauncher — сервер');
     tray.on('click', () => { if (win) { win.show(); win.focus(); } });
     tray.setContextMenu(trayMenu());
   } catch (_) { tray = null; }
@@ -828,6 +874,7 @@ handle('game:renameDir', async (name) => {
   if (!name || BAD_NAME.test(name) || name === '.' || name === '..') throw new Error('Такое название папки нельзя: без символов < > : " / \\ | ? *');
   const from = store.get().gameDir;
   const to = path.join(path.dirname(from), name);
+  store.profiles.validate({gameDir:to});
   if (samePath(from, to) && path.basename(from) === name) return dirStatus();
   if (!samePath(from, to) && fs.existsSync(to)) throw new Error('Папка «' + name + '» уже есть рядом — выбери другое название');
   if (fs.existsSync(from)) {
@@ -842,6 +889,7 @@ handle('game:moveDir', async (parent) => {
   if (!parent) return dirStatus();
   const from = store.get().gameDir;
   const to = path.join(parent, path.basename(from));
+  store.profiles.validate({gameDir:to});
   if (samePath(from, to)) return dirStatus();
   if (path.resolve(to).toLowerCase().startsWith(path.resolve(from).toLowerCase() + path.sep)) throw new Error('Нельзя перенести папку внутрь самой себя');
   if (fs.existsSync(to)) throw new Error('В выбранном месте уже есть папка «' + path.basename(from) + '»');
@@ -872,7 +920,7 @@ async function prepareGame({ verify = false, update = false, noUpdate = false } 
   const repair = s.repairPending;
   if (repair) {
     verify = true;
-    if (repair.neo) {
+    if (repair.neo && !s.sky) {
       try {
         const neoV = s.neoforgeVersion;
         progress({ stage: 'neo', text: 'Чиню установку NeoForge…', indeterminate: true });
@@ -941,10 +989,10 @@ async function playGame(opts = {}) {
     fs.mkdirSync(path.join(gameDir, 'skinkokk'), { recursive: true });
     try { characters.writeFile(gameDir); } catch (e) { console.error('character file', e); } // персонаж этого аккаунта
     // полный экран — через options.txt: окно создаётся обычным и разворачивается уже после запуска (аргумент --fullscreen ронял игру при создании окна)
-    try { splash.setFullscreenOption(gameDir, !!s.fullscreen && !s.fullscreenCrashed); } catch (e) { send('game-log', ['[launcher] полный экран не записан: ' + e.message]); }
+    if (!s.sky) try { splash.setFullscreenOption(gameDir, !!s.fullscreen && !s.fullscreenCrashed); } catch (e) { send('game-log', ['[launcher] полный экран не записан: ' + e.message]); }
     // после падения при создании окна — без раннего окна NeoForge вовсе (ни своей заставки, ни лисы): окно создаёт сама игра
     const earlyOff = !!(s.earlyWindowOff || s.splashCrashed);
-    const splashJar = splash.prepare({ enabled: s.customSplash !== false && !earlyOff, early: !earlyOff, gameDir, libDir: mc.LIB_DIR, log: (l) => send('game-log', [l]) });
+    const splashJar = s.sky ? null : splash.prepare({ enabled: s.customSplash !== false && !earlyOff, early: !earlyOff, gameDir, libDir: mc.LIB_DIR, log: (l) => send('game-log', [l]) });
     // quickPlayWorld — имя папки одиночного мира в saves (кнопка «Запустить игру в этом мире» в Студии)
     let quickPlayWorld = null;
     if (opts.quickPlayWorld) {

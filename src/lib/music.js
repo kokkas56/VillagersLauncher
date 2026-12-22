@@ -12,7 +12,10 @@ let noiseBuf = null;
 
 // Треки: обычный + открываемые наградами мини-игр (другой темп, лад и тембр)
 const TRACKS = {
-  default: { bpm: 72, scale: [0, 2, 4, 7, 9], root: 72, lead: 'square', pad: 'triangle', progs: null },
+  default: { bpm: 66, scale:[0,2,4,7,9,11],root:69,lead:'sine',pad:'sine',
+    progs:[[[41,48,52,55,57],[43,50,53,57,59],[40,47,50,55,59],[45,52,55,59,60]],
+           [[38,45,48,52,53],[43,50,53,57,59],[36,43,47,50,52],[45,52,55,59,60]]] },
+  classic: { bpm: 72, scale: [0, 2, 4, 7, 9], root: 72, lead: 'square', pad: 'triangle', progs: null },
   chains: { bpm: 64, scale: [0, 3, 5, 6, 7, 10], root: 69, lead: 'sawtooth', pad: 'triangle', progs: [[[45, 48, 52, 55], [50, 53, 57, 60], [45, 48, 52, 55], [52, 56, 59, 62]]] }, // блюз
   reeds: { bpm: 60, scale: [0, 2, 4, 7, 9, 11], root: 76, lead: 'sine', pad: 'sine', progs: [[[48, 52, 55, 59], [53, 57, 60, 64], [45, 48, 52, 55], [53, 57, 60, 62]]] }, // тихий плёс
   chase: { bpm: 92, scale: [0, 2, 3, 5, 7, 8], root: 69, lead: 'square', pad: 'sawtooth', progs: [[[45, 48, 52, 55], [41, 45, 48, 52], [43, 47, 50, 53], [40, 44, 47, 50]]] }, // погоня
@@ -111,6 +114,10 @@ function schedule() {
     if (s16 === 4 || s16 === 12) hiss(t, 0.12, 0.08, 'bandpass', 1800);
     if (s16 % 2 === 0) hiss(t, 0.03, s16 % 4 === 2 ? 0.035 : 0.02, 'highpass', 7000);
     const m = melodyBar[s16];
+    if (m && track === TRACKS.default) {
+      tone('sine',hz(m+12),t+STEP*3,STEP*6,0.015,2600);
+      tone('sine',hz(m),t+STEP*6,STEP*7,0.009,1600);
+    }
     if (m) tone(track.lead, hz(m), t, STEP * 3, track.lead === 'sine' ? 0.05 : 0.025, 1500);
     if (Math.random() < 0.06) hiss(t, 0.01, 0.015, 'highpass', 3000); // треск пластинки
     nextTime += STEP;

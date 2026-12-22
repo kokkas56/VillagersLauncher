@@ -18,7 +18,7 @@ function MusicTrack({ t }) {
     <div className="field">
       <span>{t('Трек')}</span>
       <select className="input" value={cur} onChange={async (e) => { const np = await call('games:equip', { kind: 'music', value: e.target.value || null }); setP(np); }}>
-        <option value="">{t('Обычный lofi')}</option>
+        <option value="">{t('Орбита · космический lofi')}</option>
         {tracks.map((r) => <option key={r.id} value={r.track} disabled={!p.rewards[r.id]}>{r.name.replace(/^Трек /, '')}{p.rewards[r.id] ? '' : ' — 🔒 ' + t(r.how)}</option>)}
       </select>
     </div>
@@ -213,6 +213,7 @@ export default function Settings() {
           </div>
         </div>
         <Toggle checked={s.animations !== false} onChange={(v) => set({ animations: v })} label={t('Анимации')} hint={t('Бродящие жители, дым, снег и листопад на фоне')} />
+        <Toggle checked={s.orbit !== false} onChange={(v)=>set({orbit:v})} label="Космос и сезоны" hint="Сезонный фон вместо случайной сцены. Выбранные вручную сцены и игры остаются доступны." />
         <Toggle checked={!!s.musicOn} onChange={(v) => set({ musicOn: v })} label={t('Музыка в лаунчере')} hint={t('Тихий пиксельный lofi. Также кнопка ♪ внизу главного экрана')} />
         <MusicTrack t={t} />
         <div className="field">
@@ -246,7 +247,7 @@ export default function Settings() {
           <button className="btn ghost" onClick={() => call('shell:openPath', '@data')}><Icon name="folder" /> {t('Папка лаунчера')}</button>
           <button className="btn ghost" disabled={checkingUpd} onClick={checkUpdates}><Icon name="refresh" /> {checkingUpd ? t('Проверяю…') : t('Проверить обновления')}</button>
           {!s.authorMode && !authorAsk && <button className="link-btn small muted" onClick={async () => { if (await call('pack:hasToken')) { set({ authorMode: true }); toast(t('Режим автора включён'), 'ok'); } else setAuthorAsk(true); }}>{t('Я автор сборки')}</button>}
-          <span className="muted small">VillagersLauncher {info && info.version}</span>
+          <span className="muted small">SpaceLauncher {info && info.version}</span>
         </div>
       </Section>
     </div>

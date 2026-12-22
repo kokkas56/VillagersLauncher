@@ -126,7 +126,9 @@ async function installVanilla(mcVersion, progress, { verify = false } = {}) {
 function neoId(neoVersion) { return 'neoforge-' + neoVersion; }
 
 async function installNeoForge(mcVersion, neoVersion, progress) {
-  const id = neoId(neoVersion);
+  const forge = mcVersion === '1.20.1';
+  const id = forge ? mcVersion+'-forge-'+neoVersion : neoId(neoVersion);
+  const loader = forge ? 'Forge' : 'NeoForge';
   const jsonFile = path.join(VER_DIR, id, id + '.json');
   if (fs.existsSync(jsonFile)) {
     const j = readJson(jsonFile);
@@ -140,20 +142,20 @@ async function installNeoForge(mcVersion, neoVersion, progress) {
       .some((l) => !fs.existsSync(path.join(LIB_DIR, l.downloads.artifact.path || mavenPath(l.name))));
     if (!generated) {
       if (missing.length) {
-        await netu.downloadAll(missing, { threads: 8, onProgress: (p) => progress({ stage: 'neo', text: 'Библиотеки NeoForge', bytes: p.bytes, total: p.total }) });
+        await netu.downloadAll(missing, { threads: 8, onProgress: (p) => progress({ stage: 'neo', text: 'Библиотеки ' + loader, bytes: p.bytes, total: p.total }) });
       }
       return j;
     }
   }
-  const javaPath = await java.resolveJava(21, progress);
-  const installer = path.join(RT, 'installers', `neoforge-${neoVersion}-installer.jar`);
-  const url = `https://maven.neoforged.net/releases/net/neoforged/neoforge/${neoVersion}/neoforge-${neoVersion}-installer.jar`;
-  progress({ stage: 'neo', text: 'Скачиваю NeoForge ' + neoVersion });
+  const javaPath = await java.resolveJava(forge ? 17 : 21, progress);
+  const installer = path.join(RT, 'installers', forge ? 'forge-'+mcVersion+'-'+neoVersion+'-installer.jar' : `neoforge-${neoVersion}-installer.jar`);
+  const url = forge ? 'https://maven.minecraftforge.net/net/minecraftforge/forge/'+mcVersion+'-'+neoVersion+'/forge-'+mcVersion+'-'+neoVersion+'-installer.jar' : `https://maven.neoforged.net/releases/net/neoforged/neoforge/${neoVersion}/neoforge-${neoVersion}-installer.jar`;
+  progress({ stage: 'neo', text: 'Скачиваю ' + loader + ' ' + neoVersion });
   if (!fs.existsSync(installer)) await netu.downloadFile(url, installer);
   // установщику нужен профиль лаунчера в папке
   const profiles = path.join(RT, 'launcher_profiles.json');
   if (!fs.existsSync(profiles)) fs.writeFileSync(profiles, JSON.stringify({ profiles: {}, selectedProfile: '', clientToken: crypto.randomUUID() }));
-  progress({ stage: 'neo', text: 'Устанавливаю NeoForge (первый раз 1–3 минуты)…', indeterminate: true });
+  progress({ stage: 'neo', text: 'Устанавливаю ' + loader + ' (первый раз 1–3 минуты)…', indeterminate: true });
   const javaCli = javaPath.replace(/javaw\.exe$/i, 'java.exe');
   await new Promise((resolve, reject) => {
     const p = spawn(fs.existsSync(javaCli) ? javaCli : javaPath, ['-jar', installer, '--installClient', RT], { cwd: RT, windowsHide: true });
@@ -163,7 +165,7 @@ async function installNeoForge(mcVersion, neoVersion, progress) {
       log += s;
       if (log.length > 200000) log = log.slice(-100000);
       const line = s.trim().split(/\r?\n/).pop();
-      if (line) progress({ stage: 'neo', text: 'NeoForge: ' + line.slice(0, 120), indeterminate: true });
+      if (line) progress({ stage: 'neo', text: loader + ': ' + line.slice(0, 120), indeterminate: true });
     };
     p.stdout.on('data', onData);
     p.stderr.on('data', onData);
@@ -221,6 +223,16 @@ function buildLaunch({ vanilla, neo, javaPath, account, gameDir, quickPlay, quic
       if (lib.downloadOnly) continue;
       const art = lib.downloads && lib.downloads.artifact;
       const rel = (art && art.path) || mavenPath(lib.name);
+      if (vanilla.id === '1.20.1' && lib.name === 'net.minecraftforge:fmlearlydisplay:1.20.1-47.4.10') {
+        const name = 'fmlearlydisplay-1.20.1-47.4.10-nys.jar';
+        const bytes = fs.readFileSync(path.join(__dirname, name));
+        if (crypto.createHash('sha256').update(bytes).digest('hex') !== '540147b5bcd5a51182cfb29816720eca7394db45c0fd6889f129f2f0827acca6') throw new Error('Повреждён экран загрузки NotYourSpace');
+        const target = path.join(LIB_DIR,'net','minecraftforge','fmlearlydisplay','1.20.1-47.4.10-nys',name);
+        fs.mkdirSync(path.dirname(target),{recursive:true});
+        if (!fs.existsSync(target) || !bytes.equals(fs.readFileSync(target))) fs.writeFileSync(target,bytes);
+        libs.set(libKey(lib.name), target);
+        continue;
+      }
       libs.set(libKey(lib.name), path.join(LIB_DIR, rel));
     }
   }
@@ -252,6 +264,7 @@ function buildLaunch({ vanilla, neo, javaPath, account, gameDir, quickPlay, quic
   if (account.type === 'ely') jvm.push(`-javaagent:${AUTHLIB_INJECTOR.file}=ely.by`);
   jvm.push(`-Xms${s.memoryMinMb}M`, `-Xmx${s.memoryMaxMb}M`);
   jvm.push(...(s.jvmArgs || '').split(/\s+/).filter(Boolean));
+  if (vanilla.id === '1.20.1' && !jvm.some(arg => arg.startsWith('-Dveil.disableImgui='))) jvm.push('-Dveil.disableImgui=true');
   jvm.push('-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8');
   // режим полного экрана для KokkHUD: «без рамки» (по умолчанию, быстрый Alt+Tab) или настоящий полноэкранный; F11 в игре — так же
   jvm.push('-Dkokkhud.windowMode=' + (s.windowMode === 'exclusive' ? 'fullscreen' : 'borderless'));
@@ -275,7 +288,7 @@ function buildLaunch({ vanilla, neo, javaPath, account, gameDir, quickPlay, quic
   }
   // полный экран включается через options.txt (см. splash.setFullscreenOption), не аргументом --fullscreen
   // сразу в одиночный мир (папка в saves) — для «Студии»; иначе — сразу на сервер
-  if (quickPlayWorld) cleanGame.push('--quickPlaySingleplayer', quickPlayWorld);
+  if (quickPlayWorld && path.basename(quickPlayWorld) === quickPlayWorld && fs.existsSync(path.join(gameDir,'saves',quickPlayWorld,'level.dat'))) cleanGame.push('--quickPlaySingleplayer', quickPlayWorld);
   else if (quickPlay) cleanGame.push('--quickPlayMultiplayer', quickPlay);
   cleanGame.push(...(s.gameArgs || '').split(/\s+/).filter(Boolean));
   return { javaPath, args: [...jvm, neo.mainClass, ...cleanGame], cwd: gameDir };

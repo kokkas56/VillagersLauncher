@@ -815,3 +815,49 @@ input[type='range'] { accent-color: var(--emerald); width: 100%; }
 .pack-top-row input { accent-color: var(--emerald); }
 
 .warn-box { color: #ffc876; background: rgba(232, 169, 58, 0.1); border-color: rgba(232, 169, 58, 0.3); margin-top: 10px; }
+
+:root { --panel: #09182bdc; --panel-solid:#101c31; --panel-2:#152944da; --line:#90d3ff26; --line-2:#90d3ff4a; --muted:#aec4d9; --text:#f2faff; --gold:#ffd183; --gold-2:#ffe6ad }
+.sidebar { background:linear-gradient(180deg,#061126ec,#08172cc4);overflow-y:auto }
+.switch-world { text-align:left;color:#eafaff;display:grid;gap:4px;padding:10px 12px;border:1px solid #639ddc66;border-radius:12px;background:linear-gradient(120deg,#1d385d,#12213b);cursor:pointer }
+.switch-world:hover { border-color:#79d7ff }
+.switch-world small {color:#8edfff}
+.orbit {position:fixed;inset:0;pointer-events:none;overflow:hidden;background:radial-gradient(ellipse at 86% 9%,var(--mist),transparent 58%),linear-gradient(90deg,#030d23ba,transparent),url('/flight.png') center/cover}
+.winter{--mist:#63baff44;--dust:#defaff}
+.spring{--mist:#9efad543;--dust:#ffcbeb}
+.summer{--mist:#ffe69842;--dust:#fff9ae}
+.autumn{--mist:#ff8c564c;--dust:#ffb36b}
+.orbit i,.lights b {position:absolute;width:3px;height:3px;border-radius:50%;background:var(--dust);box-shadow:0 0 7px var(--dust);animation:drift linear infinite}
+.orbit i:nth-child(odd){opacity:.5;width:2px;height:2px}
+.summer i{animation-direction:reverse}
+.lights{display:flex;justify-content:space-evenly;position:absolute;top:34px;left:232px;right:0}
+.lights b{position:relative;width:5px;height:7px;--dust:#ffcf77;animation:none}
+.lights b:nth-child(3n){--dust:#80efff}
+.lights b:nth-child(3n+1){--dust:#ff978d}
+@keyframes drift{from{transform:translate(-3vw,-105vh)}to{transform:translate(4vw,105vh)}}
+.no-anim .orbit i{animation:none}
+@media(prefers-reduced-motion:reduce){.orbit i{animation:none}}
+
+.orbit.night { background:linear-gradient(90deg,#030d2360,transparent),url('/night.png') center/cover }
+.orbit.workshop { background:linear-gradient(90deg,#030d2370,transparent),url('/workshop.png') center/cover }
+
+.space-shade{position:absolute;inset:36px 0 0;z-index:500;display:grid;place-items:center;background:#020715c9;backdrop-filter:blur(8px)}
+.space-picker{background:linear-gradient(120deg,#0d1931fa,#091323e8),url('/night.png') center/cover;border:1px solid #6abcf26b;border-radius:22px;padding:24px;width:min(640px,92vw);max-height:calc(100vh - 60px);overflow:auto;color:#f5fbff;box-shadow:0 20px 70px #0009}
+.space-picker h2,.space-picker h3{margin:0}.space-picker p{font-size:13px;color:#b1c8db;margin:7px 0 15px}
+.space-picker form{display:grid;grid-template-columns:1fr 1.3fr auto;gap:8px}.space-picker .input{min-width:0;width:100%}
+.space-list{display:grid;gap:8px;max-height:40vh;overflow:auto;margin:0 0 18px}
+.space-card{display:grid;grid-template-columns:max-content 1fr auto;align-items:center;text-align:left;gap:6px 12px;color:#fff;background:#193046;border-radius:14px;padding:15px;border:1px solid #639ddc55;cursor:pointer;min-width:0}
+.space-card.forge,.space-card.neo{background:linear-gradient(90deg,#0c2139,#0c2139aa),url('/flight.png') center 53%/cover}
+.space-card.neo{background-image:linear-gradient(90deg,#142438,#142438aa),url('/workshop.png')}
+.space-card:hover{border-color:#65e8ff}.space-card:disabled{cursor:default;border-color:#ffc26399}
+.space-card b,.switch-world strong{max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.space-card span,.space-card small{color:#c3d7ee;font-size:12px}.space-card small{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.space-card em{font-size:13px;color:#87edff;font-style:normal}.space-card:disabled em{color:#ffd892}
+
+.orbit.flight{left:clamp(150px,16vw,221px);background-position:0 50%,0 50%,37% center}
+.orbit.flight~.shell .hero-skin{display:none}
+.orbit.flight~.shell .hero-sub{max-width:365px;background:#051630ab}
+.orbit.flight~.shell .hero-title{font-size:clamp(35px,3.2vw,48px)}
+.orbit.flight~.shell .play-row{flex-wrap:wrap;gap:8px;max-width:420px}
+.orbit.flight~.shell .play-btn{padding:18px 22px;font-size:14px;min-width:330px;justify-content:center}
+.orbit.flight~.shell .play-btn:not(.running){background:linear-gradient(#8ef8ff,#42d8eb 48%,#19aed2);color:#082339;box-shadow:inset 0 2px #cfffff,inset 0 -4px #1482a0,0 6px 26px #26ccff4d}
+.orbit.flight~.shell .play-row .ghost{background:#07162ebf}
