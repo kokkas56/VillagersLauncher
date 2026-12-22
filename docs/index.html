@@ -5,20 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'" />
   <meta name="referrer" content="no-referrer" />
-  <title>MineVillagers — сборка Кокка</title>
-  <meta name="description" content="MineVillagers — авторская сборка Minecraft 1.21.1 с живыми деревнями, сезонами и модами Кокка. Скачай VillagersLauncher и играй в один клик." />
-  <meta property="og:title" content="MineVillagers — сборка Кокка" />
-  <meta property="og:description" content="Живые деревни, сезоны, ночи и свои моды. Скачай лаунчер и играй в один клик." />
+  <title>SpaceLauncher — NotYourSpace и MineVillagers</title>
+  <meta name="description" content="SpaceLauncher для Windows и macOS. Играй с друзьями в NotYourSpace на Forge 1.20.1 и MineVillagers на NeoForge 1.21.1." />
+  <meta property="og:title" content="SpaceLauncher — NotYourSpace и MineVillagers" />
+  <meta property="og:description" content="SpaceLauncher для Windows и macOS. Играй с друзьями в NotYourSpace на Forge 1.20.1 и MineVillagers на NeoForge 1.21.1." />
   <meta property="og:image" content="img/icon.png" />
   <link rel="icon" href="img/icon.png" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <canvas id="scene" aria-hidden="true"></canvas>
+  
 
   <header class="top">
-    <a class="brand" href="#top"><img src="img/icon.png" alt="" /><span>MineVillagers</span></a>
+    <a class="brand" href="#top"><img src="img/icon.png" alt="" /><span>SpaceLauncher</span></a>
     <nav>
+      <a href="#packs">Сборки</a>
       <a href="#news">Новости</a>
       <a href="#mods">Моды</a>
       <a href="#start">Как играть</a>
@@ -30,39 +31,50 @@
   <main id="top">
     <section class="hero">
       <div class="hero-inner">
-        <div class="kicker"><span class="gem"></span> Minecraft 1.21.1 · NeoForge · <span id="pack-version">сборка</span></div>
-        <h1><span>Mine</span><span class="gold">Villagers</span></h1>
-        <p class="sub">Авторская сборка Кокка: жители строят поселения, торгуют и помнят тебя, зима приходит по-настоящему, а ночи можно проспать с киношной камерой.</p>
+        <div class="kicker"><span class="gem"></span> Minecraft · Forge и NeoForge</div>
+        <h1><span>Space</span><span class="gold">Launcher</span></h1>
+        <p class="sub">Собери дирижабль в NotYourSpace или помоги жителям построить город в MineVillagers. Переключай сборки рядом с кнопкой «Играть».</p>
         <div class="cta">
           <a class="btn-play" id="download" href="https://github.com/kokkas56/VillagersLauncher/releases/latest/download/SpaceLauncher-Setup.exe" rel="noopener">
             <span class="shine"></span>
             <svg viewBox="0 0 9 9" aria-hidden="true"><path d="M1 0h1v1h1v1h1v1h1v1h1v1h-1v1h-1v1h-1v1h-1v1h-1z" /></svg>
-            Скачать лаунчер
+            Скачать для Windows
           </a>
           <div class="cta-meta">
             <span id="launcher-version">Windows 10/11 · macOS</span>
             <span class="dl-other" id="dl-other">
               <a id="dl-win" href="https://github.com/kokkas56/VillagersLauncher/releases/latest/download/SpaceLauncher-Setup.exe" rel="noopener">Windows</a> ·
-              <a id="dl-mac-arm" href="https://github.com/kokkas56/VillagersLauncher/releases/latest/download/VillagersLauncher-mac-arm64.dmg" rel="noopener">Mac (M1–M4)</a> ·
+              <a id="dl-mac-arm" href="https://github.com/kokkas56/VillagersLauncher/releases/latest/download/VillagersLauncher-mac-arm64.dmg" rel="noopener">Mac (Apple Silicon)</a> ·
               <a id="dl-mac-intel" href="https://github.com/kokkas56/VillagersLauncher/releases/latest/download/VillagersLauncher-mac-x64.dmg" rel="noopener">Mac (Intel)</a>
             </span>
             <a href="https://github.com/kokkas56/VillagersLauncher/releases" rel="noopener">все версии</a>
           </div>
         </div>
-        <ul class="perks">
-          <li>Ставит Minecraft, NeoForge и Java сам</li>
-          <li>Обновляет сборку в один клик</li>
-          <li>Редактор скинов со слоями и 3D</li>
-          <li>Вход через Ely.by в браузере или просто ник</li>
-          <li>Игра с друзьями без VPN — Windows и Mac вместе</li>
-          <li>Свой сервер сборки в один клик</li>
-        </ul>
+        <a class="explore" href="#packs">Выбрать сборку ↓</a>
       </div>
+    </section>
+    <section class="block" id="packs">
+      <h2>Во что сыграем?</h2>
+      <div class="worlds">
+        <article>
+          <small>Forge · 1.20.1</small>
+          <h3>NotYourSpace</h3>
+          <p>Построй корабль с Create Aeronautics, испытай его в полёте с физикой Sable и отправляйся к другим планетам.</p>
+          <strong>Доступ по коду друга</strong>
+        </article>
+        <article>
+          <small>NeoForge · 1.21.1</small>
+          <h3>MineVillagers</h3>
+          <p>Знакомься с жителями, торгуй и наблюдай, как растут поселения и сменяются времена года.</p>
+          <strong id="pack-version">Прежняя сборка</strong>
+        </article>
+      </div>
+      <p class="lead">У каждой версии своя папка, миры и обновления. В меню выбора можно подключить и свою локальную сборку с поддерживаемым загрузчиком.</p>
     </section>
 
     <section id="news" class="block">
-      <h2>Новости сборки</h2>
-      <p class="lead">То, что Кокк пишет при каждом обновлении. Подтягивается автоматически.</p>
+      <h2>Новости MineVillagers</h2>
+      <p class="lead">Новости NotYourSpace доступны после ввода кода в лаунчере.</p>
       <div id="early-banner" class="early-banner" hidden></div>
       <div id="news-list" class="news">
         <div class="news-item skeleton"></div>
@@ -72,7 +84,7 @@
 
     <section id="mods" class="block">
       <h2>Моды Кокка</h2>
-      <p class="lead">Всё это написано с нуля для MineVillagers и работает вместе.</p>
+      <p class="lead">В MineVillagers тебя ждут эти авторские моды. Состав NotYourSpace отличается.</p>
       <div class="mods">
         <article class="mod main">
           <div class="mod-tag">Главный мод</div>
@@ -92,9 +104,10 @@
     <section id="start" class="block">
       <h2>Как начать играть</h2>
       <ol class="steps">
-        <li><b>Скачай VillagersLauncher</b><span>Кнопка вверху страницы — сайт сам предложит версию для Windows или Mac. На Windows установщик спросит папку, на Mac перетащи лаунчер в «Программы».</span></li>
+        <li><b>Скачай SpaceLauncher</b><span>Кнопка вверху страницы — сайт сам предложит версию для Windows или Mac. На Windows установщик спросит папку, на Mac перетащи лаунчер в «Программы».</span></li>
         <li><b>Войди</b><span>Через Ely.by (бесплатно, со скинами): кнопка «Войти через браузер» откроет сайт Ely.by. Или просто придумай ник латиницей.</span></li>
-        <li><b>Нажми «Играть»</b><span>Первый запуск скачает Minecraft, NeoForge, Java и сборку — около 1 ГБ. Дальше только обновления.</span></li>
+        <li><b>Выбери сборку</b><span>Нажми на название рядом с «Играть». Для NotYourSpace укажи пустую папку вне MineVillagers. Если код друга уже сохранён, повторно вводить его не нужно.</span></li>
+        <li><b>Установи и играй</b><span>Лаунчер загрузит Java, Minecraft, нужный загрузчик и моды. Дождись завершения первой установки.</span></li>
         <li><b>Позови друзей</b><span>Вкладка «С друзьями»: хост создаёт комнату с именем и паролем — свой мир или сервер сборки прямо в лаунчере. Друзья жмут «Войти к другу» и «Играть». Без Radmin, ZeroTier и регистрации, Windows и Mac вместе.</span></li>
       </ol>
     </section>
@@ -102,19 +115,21 @@
     <section id="faq" class="block">
       <h2>Частые вопросы</h2>
       <div class="faq">
+        <details><summary>У меня уже есть VillagersLauncher. Что делать?</summary><p>Открой его и дождись обновления до SpaceLauncher. Папку MineVillagers оставь на месте. Для NotYourSpace выбери другую папку.</p></details>
+        <details><summary>Где вводить код NotYourSpace?</summary><p>Выбери NotYourSpace рядом с кнопкой игры. Введи код в поле «Код друга» и нажми «Открыть доступ». Коды вводятся только в лаунчере.</p></details>
         <details><summary>Нужна лицензия Minecraft?</summary><p>Нет. Можно войти через Ely.by или играть с офлайн-ником. Лицензионный аккаунт Microsoft лаунчер пока не поддерживает.</p></details>
         <details><summary>Сколько нужно памяти?</summary><p>Рекомендуем 16 ГБ оперативной памяти в компьютере; игре лаунчер по умолчанию отдаёт половину (до 8 ГБ). Это меняется в «Настройки → Память».</p></details>
         <details><summary>Windows ругается на установщик</summary><p>Лаунчер не подписан платным сертификатом, поэтому SmartScreen может показать предупреждение. Нажми «Подробнее» → «Выполнить в любом случае». Скачивай только по кнопке на этом сайте или со страницы GitHub.</p></details>
-        <details><summary>Mac не даёт открыть лаунчер</summary><p>У лаунчера нет платной подписи Apple. Открой его первый раз так: правой кнопкой по VillagersLauncher → «Открыть» → «Открыть». Если не помогло: «Системные настройки → Конфиденциальность и безопасность» → «Всё равно открыть». На Mac лаунчер не обновляется сам — когда выйдет новая версия, он покажет кнопку «Скачать».</p></details>
-        <details><summary>Какой Mac мне нужен: M1–M4 или Intel?</summary><p>Меню  → «Об этом Mac»: если в строке «Чип» написано Apple M1/M2/M3/M4 — качай «Mac (M1–M4)», если «Процессор Intel» — «Mac (Intel)».</p></details>
+        <details><summary>Mac не даёт открыть лаунчер</summary><p>У лаунчера нет платной подписи Apple. Открой его первый раз так: правой кнопкой по SpaceLauncher → «Открыть» → «Открыть». Если не помогло: «Системные настройки → Конфиденциальность и безопасность» → «Всё равно открыть». На Mac лаунчер не обновляется сам — когда выйдет новая версия, он покажет кнопку «Скачать».</p></details>
+        <details><summary>Какой Mac мне нужен: Apple Silicon или Intel?</summary><p>Меню  → «Об этом Mac»: если в строке «Чип» написано Apple M1/M2/M3/M4 — качай «Mac (Apple Silicon)», если «Процессор Intel» — «Mac (Intel)».</p></details>
         <details><summary>Как играть с другом по сети?</summary><p>В лаунчере вкладка «С друзьями». Хост: «Создать комнату», имя и пароль, режим «Мой мир» (потом в игре Esc → «Открыть для сети») или «Сервер сборки» (мир живёт и без хоста). Друг: «Войти к другу» с тем же именем и паролем → «Играть у друга». Лаунчер соединяет компьютеры напрямую, ставить ничего не нужно. При первом соединении Windows может спросить разрешение брандмауэра — нажми «Разрешить».</p></details>
         <details><summary>Пропали мои моды из папки mods</summary><p>Лаунчер держит папку mods точно как в сборке, чтобы ничего не конфликтовало. Убранные моды лежат в папке игры: <code>.villagers/removed-mods</code>.</p></details>
         <details><summary>Я поменял конфиг, а он вернулся</summary><p>Твои правки конфигов сохраняются, пока автор не изменит тот же файл. Если изменил — твоя версия уходит в <code>.villagers/backup</code>, ничего не теряется.</p></details>
         <details><summary>Игра вылетает</summary><p>В лаунчере откроется окно с последними строками лога и кнопками «Отчёты о вылетах» и «Логи». Скинь их Кокку. Ещё помогает «Настройки → Проверить папку».</p></details>
         <details><summary>Друг не может зайти ко мне в мир</summary><p>Проверь, что вы ввели одинаковые имя комнаты и пароль, а в режиме «Мой мир» мир открыт для сети (Esc → «Открыть для сети»). Если в лаунчере написано «не удалось соединиться напрямую» — у кого-то очень строгий интернет (мобильный, общежитие): пусть хостом будет другой. На сервер сборки пускает и Ely.by, и офлайн-ники.</p></details>
-        <details><summary>Что такое ранний доступ?</summary><p>Новые версии сборки сначала получают те, кто поддерживает проект на Boosty, и друзья автора. Примерно через две недели (дата видна в новостях) версия открывается для всех бесплатно — ничего не теряется, просто чуть позже.</p></details>
+        <details><summary>Как устроен ранний доступ MineVillagers?</summary><p>Новые версии сборки сначала получают те, кто поддерживает проект на Boosty, и друзья автора. Примерно через две недели (дата видна в новостях) версия открывается для всех бесплатно — ничего не теряется, просто чуть позже.</p></details>
         <details><summary>Как получить ранний доступ?</summary><p>Оформи поддержку на Boosty и напиши там свой ник <b>Ely.by</b> (в комментарии или личном сообщении). Кокк добавит его в список — после этого в лаунчере войди через Ely.by, и ранние версии начнут приходить сами («Настройки → Сборка → Ранний доступ»). С офлайн-ником ранний доступ не работает.</p></details>
-        <details><summary>Можно скачать сборку без лаунчера?</summary><p>Нет — сборка ставится и обновляется только через VillagersLauncher, так у всех одинаковые версии модов.</p></details>
+        <details><summary>Можно скачать сборку без лаунчера?</summary><p>Нет — сборка ставится и обновляется только через SpaceLauncher, так у всех одинаковые версии модов.</p></details>
       </div>
     </section>
 
@@ -133,11 +148,11 @@
   </main>
 
   <footer>
-    <span>MineVillagers · Kokk</span>
+    <span>SpaceLauncher · Kokk</span>
     <span class="muted">Не связано с Mojang или Microsoft.</span>
   </footer>
 
-  <script src="scene.js"></script>
+  
   <script src="app.js"></script>
 </body>
 </html>
