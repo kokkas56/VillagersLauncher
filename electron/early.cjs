@@ -81,9 +81,9 @@ async function writeRepoJson(name, mutate, message) {
 let cfgCache = null;
 /** early.json: { boosty, latest } — видят все лаунчеры и сайт. */
 async function config(force) {
-  if (!force && cfgCache && Date.now() - cfgCache.t < 5 * 60e3) return cfgCache.c;
+  if (!force && cfgCache && cfgCache.repo===packRepo() && Date.now() - cfgCache.t < 5 * 60e3) return cfgCache.c;
   const c = await readRepoJson('early.json');
-  cfgCache = { t: Date.now(), c };
+  cfgCache = { repo:packRepo(),t: Date.now(), c };
   return c;
 }
 async function setConfig(patch) {
@@ -94,10 +94,10 @@ async function setConfig(patch) {
 
 let keysCache = null;
 async function keys(force) {
-  if (!force && keysCache && Date.now() - keysCache.t < 60e3) return keysCache.k;
+  if (!force && keysCache && keysCache.repo===packRepo() && Date.now() - keysCache.t < 60e3) return keysCache.k;
   const k = await readRepoJson(KEYS_FILE);
   k.releases = k.releases || {};
-  keysCache = { t: Date.now(), k };
+  keysCache = { repo:packRepo(),t: Date.now(), k };
   return k;
 }
 async function writeKeys(mutate, msg) {

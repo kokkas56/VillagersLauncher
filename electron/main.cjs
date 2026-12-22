@@ -114,12 +114,14 @@ function handle(ch, fn) {
   ipcMain.handle(ch, async (_e, ...args) => {
     try {
       const owner=/^(pack:(publish|closeToEarly|setNews|makeLatest|deleteRelease|hideRelease|renameRelease)|early:(setConfig|newMaster|importMaster|friendCode|monthCode|versionCode|open|freeAt|delete|author|authorReleases)|catalog:(save|remove))$/;
+      const prior=store.profiles;
       if(owner.test(ch)){
         const token=store.getSecret('githubToken');
         if(store.get().local||!store.get().authorMode||!token)throw Error('Только для автора');
         await pack.checkToken(token);
+        if(prior!==store.profiles)throw Error('Сборка изменилась');
       }
-      return { ok: true, data: await fn(...args) };
+      return { ok: true, data: await store.scope(()=>fn(...args)) };
     } catch (e) {
       console.error(ch, e);
       return { ok: false, error: e.message || String(e), relogin: !!e.relogin, needTotp: !!e.needTotp };
@@ -158,7 +160,7 @@ handle('sys:info', () => ({
 }));
 handle('settings:profiles',()=>store.profiles.list());
 handle('settings:switch', async ({id,custom,author}={}) => {
-  if(author){if(!store.get().authorMode||custom||!['forge','neo'].includes(id))throw Error('Только автор');await pack.checkToken(store.getSecret('githubToken'))}
+  if(author){if(!store.get().authorMode||custom||!['forge','neo'].includes(id))throw Error('Только автор');if(!store.getSecret('githubToken'))throw Error('Нужен токен автора')}
   dirBusyCheck();
   let dir;
   if(custom){
@@ -167,7 +169,7 @@ handle('settings:switch', async ({id,custom,author}={}) => {
     dir=pick.filePaths[0];
   } else if(store.profiles.needsFolder(id)) {
     const answer=await dialog.showMessageBox(win,{type:'info',title:'Новая сборка',message:'NotYourSpace  ·  Forge 1.20.1',
-      detail:'Выбери пустую папку вне Villagers. Старые миры и настройки останутся на месте. Лаунчер перезапустится. Сохранённый код друга подхватится автоматически. Новый код можно ввести в настройках сборки.'+(store.get().authorMode?' Для авторской сборки можно выбрать готовую папку game с NotYourSpace.':''),
+      detail:'Выбери пустую папку вне Villagers. Старые миры и настройки останутся на месте. Сохранённый код друга подхватится автоматически. Новый код можно ввести в настройках сборки.'+(store.get().authorMode?' Для авторской сборки можно выбрать готовую папку game с NotYourSpace.':''),
       buttons:['Выбрать папку','Отмена'],cancelId:1});
     if(answer.response!==0) return false;
     const pick=await dialog.showOpenDialog(win,{title:'NotYourSpace 1.20.1 — новая пустая папка',properties:['openDirectory','createDirectory']});
@@ -176,15 +178,9 @@ handle('settings:switch', async ({id,custom,author}={}) => {
   }
   dirBusyCheck();
   store.profiles.select(store.get(),dir,id,custom);
-  if(author)fs.writeFileSync(path.join(store.DATA_DIR,'author-page'),id);
-  app.relaunch();
-  app.exit(0);
-});
-handle('settings:authorPage',()=>{
-  const marker=path.join(store.DATA_DIR,'author-page');
-  if(!fs.existsSync(marker))return false;
-  const id=fs.readFileSync(marker,'utf8');fs.unlinkSync(marker);
-  return store.get().authorMode&&store.profiles.current===id;
+  const next=store.activate();
+  early.reset();
+  return next;
 });
 handle('settings:get', () => store.get());
 handle('settings:set', async (patch) => {

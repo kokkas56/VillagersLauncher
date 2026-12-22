@@ -24,7 +24,7 @@ export default function FunBar({ sceneId, scenes, onScene, onPlay, onRewards }) 
   const [pick, setPick] = useState(false);
   const idx = Math.max(0, SCENES_.findIndex((s) => s.id === sceneId));
   const scene = SCENES_[idx];
-  const isRandom = (settings.bgScene || 'random') === 'random';
+  const isRandom=false;
   const setScene = (i) => onScene(SCENES_[(i + SCENES_.length) % SCENES_.length].id);
   const vol = settings.musicVol != null ? settings.musicVol : 0.25;
   const games = SCENES.filter((s) => s.game);
@@ -33,9 +33,9 @@ export default function FunBar({ sceneId, scenes, onScene, onPlay, onRewards }) 
     <div className="fun-bar">
       <div className="fun-group" title={t('Фон лаунчера')}>
         <button className="fun-btn" onClick={() => setScene(idx - 1)}>◀</button>
-        <span className="fun-name">{t(scene.title)}</span>
+        <select aria-label="Фон лаунчера" className="fun-name scene-select" value={scene.id} onChange={e=>onScene(e.target.value)}>{SCENES_.map(s=><option key={s.id} value={s.id}>{t(s.title)}</option>)}</select>
         <button className="fun-btn" onClick={() => setScene(idx + 1)}>▶</button>
-        <button className={'fun-btn' + (isRandom ? ' on' : '')} title={t('Случайный фон при каждом запуске')} onClick={() => onScene(isRandom ? scene.id : 'random')}>🎲</button>
+        <button className={'fun-btn' + (isRandom ? ' on' : '')} title={t('Случайный фон')} onClick={() => onScene(isRandom ? scene.id : 'random')}>🎲</button>
       </div>
       <div className="fun-group music" onMouseLeave={() => setVolOpen(false)}
         onWheel={(e) => saveSettings({ musicVol: Math.max(0, Math.min(1, Math.round((vol - Math.sign(e.deltaY) * 0.05) * 100) / 100)) })}>

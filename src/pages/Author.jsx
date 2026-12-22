@@ -235,7 +235,7 @@ function ServerCatalog({ t, toast }) {
 }
 
 export default function Author() {
-  const { t, lang, settings, saveSettings, progress, toast, refreshPack } = useApp();
+  const { t, lang, settings, saveSettings, progress, toast, refreshPack,switchPack } = useApp();
   const [hasToken, setHasToken] = useState(false);
   const [token, setToken] = useState('');
   const [changes, setChanges] = useState(null);
@@ -322,7 +322,7 @@ export default function Author() {
         <b>Выпуск для</b>
         {[['neo','MineVillagers · 1.21.1'],['forge','NotYourSpace · 1.20.1']].map(([id,label])=><button key={id}
           className={'btn '+((settings.sky?'forge':'neo')===id?'primary':'ghost')} disabled={publishing}
-          onClick={()=>{if((settings.sky?'forge':'neo')!==id)call('settings:switch',{id,author:true}).catch(e=>toast(e.message,'error'))}}>{label}</button>)}
+          onClick={()=>{if((settings.sky?'forge':'neo')!==id)switchPack({id,author:true}).catch(e=>toast(e.message,'error'))}}>{label}</button>)}
         <small className="muted" title={settings.authorSourceDir} style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1}}>{settings.authorSourceDir}</small>
       </div>
       {(progress || scanP) && <Progress p={progress || scanP} />}

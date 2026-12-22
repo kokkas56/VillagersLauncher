@@ -36,7 +36,7 @@ const DEFAULTS = {
   pinnedEarly: false, // закреплённая версия — из раннего доступа
   useEarly: true, // получать ранние версии, если есть доступ
   bgScene: 'random', // фон: random | village | id мини-игры (каждая игра — ещё и живой фон)
-  musicOn: false, // тихая музыка в лаунчере
+  musicOn: true, // тихая музыка в лаунчере
   musicVol: 0.25,
   sfxVol: 0.35, // звуки мини-игр
   gameBest: {},
@@ -128,6 +128,9 @@ const DEFAULTS = {
   serverGame: {}
 };
 
+const requests=new (require('async_hooks').AsyncLocalStorage)();
+let profiles, SETTINGS_FILE, settings;
+function loadProfile(){
 const profiles = require('./profiles.cjs').init(DATA_DIR, DEFAULTS);
 const SETTINGS_FILE = profiles.file;
 let settings = { ...DEFAULTS };
@@ -158,12 +161,6 @@ if (Array.isArray(settings.ignore) && !settings.ignore.includes('kokkstory-video
 // «Персонаж» SkinKokk: что игрок видит у других (грудь, физика) — его личные настройки, сборка их не перезаписывает
 if (Array.isArray(settings.ignore) && !settings.ignore.includes('config/skinkokk-character-client.toml')) settings.ignore = [...settings.ignore, 'config/skinkokk-character-client.toml'];
 
-function save() {
-  const tmp = SETTINGS_FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2));
-  fs.renameSync(tmp, SETTINGS_FILE);
-}
-
 settings.sky = profiles.sky;
 settings.local=profiles.local;
 if(profiles.local){settings.authorMode=false; profiles.validate(settings)}
@@ -171,8 +168,26 @@ else if (profiles.sky) {
   if (!fs.existsSync(SETTINGS_FILE) || settings.packRepo !== require('./profiles.cjs').repo) throw Error('Нет настроек Forge');
   profiles.validate(settings);
 }
-function get() { return settings; }
+settings.profileId=profiles.current;
+  return {profiles,SETTINGS_FILE,settings};
+}
+function activate(){
+  const v=loadProfile();
+  profiles=v.profiles;SETTINGS_FILE=v.SETTINGS_FILE;settings=v.settings;
+  return settings;
+}
+activate();
+function scope(fn){return requests.run(profiles,fn)}
+function assertActive(){if(requests.getStore()&&requests.getStore()!==profiles)throw Error('Сборка уже сменилась')}
+function save() {
+  const tmp = SETTINGS_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(settings, null, 2));
+  fs.renameSync(tmp, SETTINGS_FILE);
+}
+
+function get() { assertActive();return settings; }
 function set(patch) {
+  assertActive();
   const next = { ...settings, ...patch, sky: profiles.sky,local:profiles.local };
   if(profiles.local){next.authorMode=false;next.authorSourceDir=next.gameDir;next.autoUpdatePack=false}
   if (next.gameDir !== settings.gameDir || next.authorSourceDir !== settings.authorSourceDir) profiles.validate(next);
@@ -213,4 +228,4 @@ function setSecret(key, value) {
   writeSecrets(s);
 }
 
-module.exports = { profiles, DATA_DIR, RUNTIME_DIR, DEFAULTS, get, set, save, getSecret, setSecret, totalMb };
+module.exports = { activate,scope,get profiles(){return profiles;}, DATA_DIR, RUNTIME_DIR, DEFAULTS, get, set, save, getSecret, setSecret, totalMb };

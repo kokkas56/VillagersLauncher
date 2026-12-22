@@ -7,7 +7,7 @@ import FunBar from '../components/FunBar.jsx';
 import SkinPreview from '../components/SkinPreview.jsx';
 import { defaultSkinDataUrl } from '../editor/templates.js';
 
-export default function Home({ go, openAccounts, openDonate, playGame, sceneId, scenes, chooseScene, openRewards, skin }) {
+export default function Home({ openProfiles,go, openAccounts, openDonate, playGame, sceneId, scenes, chooseScene, openRewards, skin }) {
   const { t, lang, settings, account, pack, progress, gameState, busyState, toast, refreshAccounts, refreshPack, checkUpdates, checking } = useApp();
   const [access,setAccess]=useState('');
   const [redeeming,setRedeeming]=useState(false);
@@ -36,7 +36,7 @@ export default function Home({ go, openAccounts, openDonate, playGame, sceneId, 
 
   const latest = pack && pack.latest;
   const state = pack && pack.state;
-  const needUpdate = latest && state && state.version && state.version !== latest.version && !pack.authorHome && !settings.pinnedPackVersion;
+  const needUpdate = !!(latest && state && state.version) && state.version !== latest.version && !pack.authorHome && !settings.pinnedPackVersion;
   const news = (latest && latest.changelog) || [];
 
   const firstAccess=!settings.local && settings.sky && pack && !pack.authorHome && !latest && !state?.version && !preparing && !running;
@@ -63,10 +63,7 @@ export default function Home({ go, openAccounts, openDonate, playGame, sceneId, 
       <div className="home-hero">
         <div className="hero-text">
           <div className="hero-kicker"><Icon name="emerald" size={14} /> {settings.local ? settings.localName : settings.sky ? "NotYourSpace" : "MineVillagers"} · {latest ? `${t('сборка')} #${latest.version}` : settings.sky ? 'Forge 1.20.1' : 'NeoForge 1.21.1'}</div>
-          <h1 className="hero-title">
-             {settings.local ? <span>Space</span> : settings.sky ? <img alt="NotYourSpace" src="./title.png" style={{width:'min(30vw,370px)'}}/> : <><span>Space</span>
-            <span className="gold">Launcher</span></>}
-          </h1>
+          <h1 className="hero-title"><span>Space</span><span className="gold">Launcher</span></h1>
           <p className="hero-sub">{settings.local?'Локальная сборка · '+settings.localName:settings.sky ? 'Дирижабли, механизмы Create и полёты к другим планетам.' : t('Авторская сборка Кокка: живые деревни, сезоны, ночи и свои моды. Один клик — и ты в игре.')}</p>
 
           {firstAccess && <form className="play-row" onSubmit={redeem}>
@@ -74,11 +71,17 @@ export default function Home({ go, openAccounts, openDonate, playGame, sceneId, 
             <button type="submit" className="btn primary" disabled={!access.trim()||redeeming}>{redeeming?'Проверяю…':'Открыть доступ'}</button>
           </form>}
           <div className="play-row">
-            <button className={'play-btn' + (running ? ' running' : '') + (preparing ? ' busy' : '')} disabled={preparing || running || !!firstAccess} title={otherWork && busyState.what === 'publish' ? t('Играть можно будет, когда сборка зальётся') : undefined} onClick={() => play(undefined, needUpdate ? { update: true } : undefined)}>
+            <div className="launch-pair">
+            <button className={'play-btn' + (running ? ' running' : '') + (preparing ? ' busy' : '')} disabled={!pack || preparing || running || !!firstAccess} title={otherWork && busyState.what === 'publish' ? t('Играть можно будет, когда сборка зальётся') : undefined} onClick={() => play(undefined, needUpdate ? { update: true } : undefined)}>
               <span className="play-glow" />
               <Icon name={running ? 'check' : 'play'} size={22} />
-              <span>{playLabel}</span>
+              <span>{pack?playLabel:'Проверяю…'}</span>
             </button>
+            <button className="profile-pick" title="Выбрать сборку" aria-label="Выбрать сборку" onClick={openProfiles} disabled={running||preparing}>
+              <span>{settings.local?settings.localName:settings.sky?'NotYourSpace':'MineVillagers'}</span>
+              <small>{settings.sky?'Forge':'NeoForge'} · {settings.minecraftVersion}</small><b>⌄</b>
+            </button>
+            </div>
             {running && <button className="btn danger" onClick={() => call('game:kill')}>{t('Закрыть игру')}</button>}
             {!running && !preparing && needUpdate && <button className="btn ghost" title={t('Не скачивать новую сборку — играть на той, что стоит')} onClick={() => play(undefined, { noUpdate: true })}>{t('Играть на')} #{state.version}</button>}
             <button className="btn ghost" title={t('Папка игры')} onClick={() => call('shell:openPath', '').catch((e) => toast(e.message, 'error'))}><Icon name="folder" size={14} /> {t('Папка')}</button>
@@ -100,7 +103,7 @@ export default function Home({ go, openAccounts, openDonate, playGame, sceneId, 
         </div>
         <div className="hero-skin" onClick={() => go('skins')} title={t('Скины')}>
           <div className="skin-pedestal" />
-          <SkinPreview skin={(skin && skin.skin) || fallbackSkin} cape={skin && skin.cape} slim={skin && skin.slim} width={230} height={330} rotate={false} walk={false} zoom={0.82} controls={false} nameTag={account ? account.name : null} />
+          <SkinPreview skin={(skin && skin.skin) || fallbackSkin} cape={skin && skin.cape} slim={skin && skin.slim} width={138} height={208} rotate={false} walk={false} zoom={0.82} controls={false} nameTag={null} />
         </div>
       </div>
 

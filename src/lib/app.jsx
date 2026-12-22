@@ -34,9 +34,20 @@ export function AppProvider({ children }) {
     return s;
   }, []);
   const refreshAccounts = useCallback(async () => setAccounts(await call('accounts:list')), []);
+  const epoch=useRef(0);
   const refreshPack = useCallback(async () => {
-    try { setPack(await call('pack:info')); } catch (e) { setPack({ error: e.message }); }
+    const n=++epoch.current;
+    try {const info=await call('pack:info');if(n===epoch.current)setPack(info)}
+    catch(e){if(n===epoch.current)setPack({error:e.message})}
   }, []);
+  const switchPack=useCallback(async data=>{
+    const next=await call('settings:switch',data);
+    if(!next)return false;
+    ++epoch.current;
+    setPack(null);setSettings(next);setProgress(null);
+    refreshPack();await refreshAccounts();
+    return true;
+  },[refreshPack,refreshAccounts]);
 
   useEffect(() => {
     (async () => {
@@ -81,7 +92,7 @@ export function AppProvider({ children }) {
         else if (l.state === 'manual') { toast(tr('Лаунчер: вышла версия') + ' ' + l.version + ' — ' + tr('скачай её по кнопке сверху'), 'info', 7000); setUpdate(l); }
       }
       let p = null;
-      try { p = await call('pack:info'); setPack(p); } catch (e) { toast(tr('Сборка: не удалось проверить') + ' — ' + e.message, 'error', 7000); }
+      try { const n=++epoch.current;p = await call('pack:info');if(n!==epoch.current)return;setPack(p); } catch (e) { toast(tr('Сборка: не удалось проверить') + ' — ' + e.message, 'error', 7000); }
       if (p) {
         if (p.error) toast(tr('Сборка: нет связи с GitHub') + ' — ' + p.error, 'error', 7000);
         else if (p.authorHome) toast(tr('Сборка: это папка автора — обновляется заливкой'), 'info');
@@ -94,7 +105,7 @@ export function AppProvider({ children }) {
   const account = useMemo(() => accounts.accounts.find((a) => a.id === accounts.selected) || null, [accounts]);
 
   const value = {
-    settings, saveSettings, refreshSettings, info,
+    settings, saveSettings, refreshSettings, info,switchPack,
     accounts: accounts.accounts, account, refreshAccounts,
     pack, refreshPack,
     progress, gameState, logs, busyState,

@@ -46,7 +46,6 @@ export default function App() {
   const app = useApp();
   const { t, settings, account, gameState, logs, update } = app;
   const [page, setPage] = useState('home');
-  useEffect(()=>{call('settings:authorPage').then(open=>{if(open)setPage('author')}).catch(()=>{})},[]);
   const [editor, setEditor] = useState(null);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [donateOpen, setDonateOpen] = useState(false);
@@ -72,8 +71,8 @@ export default function App() {
     call('games:profile').then((p) => p && setProfile(p)).catch(() => {});
     return on('profile', (p) => p && setProfile(p));
   }, [account && account.id]);
-  const scenes = scenesFor(profile);
-  const bg = settings ? (settings.bgScene || 'random') : 'random';
+  const scenes = [{id:'airship',title:'Дирижабль'},...scenesFor(profile)];
+  const [bg,setBg]=useState('airship');
   const sceneId = sceneOverride || (bg === 'random' ? randomScene : bg);
   const scene = sceneById(sceneId, scenes);
   const onGameSave = useCallback((game, data) => {
@@ -107,7 +106,7 @@ export default function App() {
   }, []);
   const exitGame = useCallback(() => {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    setGmode('idle'); setGresult(null);
+    setGmode('idle'); setGresult(null);setSceneOverride(null);
   }, []);
   const onGameOver = useCallback(async (score) => {
     setGmode('over');
@@ -121,7 +120,7 @@ export default function App() {
   }, [scene.id, scene.game, settings && settings.authorMode]);
   const playGame = (id) => { if (id && id.includes('@')) id = id.split('@')[0];
      if (id && id !== sceneId) setSceneOverride(id); setGresult(null); setGmode('play'); };
-  const chooseScene = (id) => { setSceneOverride(null); app.saveSettings({ bgScene: id }); };
+  const chooseScene = (id) => { setSceneOverride(null); setBg(id==='random'?SCENES[Math.floor(Math.random()*SCENES.length)].id:id); };
   useMusic(settings, gameState.state === 'running' || gameState.state === 'starting', profile.equip.music);
   // музыка лобби в игре: каждый открытый трек один раз записывается в файл (игра играет его в главном меню)
   const musicRendering = useRef(false);
@@ -178,11 +177,11 @@ export default function App() {
   const go = (p) => { setPage(p); };
   const openEditor = (initial) => setEditor(initial || {});
 
-  const pageProps = { go, openEditor, openAccounts: () => setAccountsOpen(true), openDonate: () => setDonateOpen(true), playGame, sceneId: scene.id, scenes, chooseScene, openRewards: () => setRewardsOpen(true), skin, refreshSkin: () => setSkinTick((n) => n + 1) };
+  const pageProps = { openProfiles:()=>setPicker(true),go, openEditor, openAccounts: () => setAccountsOpen(true), openDonate: () => setDonateOpen(true), playGame, sceneId: scene.id, scenes, chooseScene, openRewards: () => setRewardsOpen(true), skin, refreshSkin: () => setSkinTick((n) => n + 1) };
 
   return (
     <div className={'app' + (settings.animations === false ? ' no-anim' : '') + (playing ? ' playing' : '')} style={profile.equip.theme && THEMES[profile.equip.theme] ? THEMES[profile.equip.theme] : undefined}>
-      {!playing && !editor && settings.orbit !== false && bg === 'random' ? <Orbit mode={leaving || ['preparing','starting','running'].includes(gameState.state) ? 'night' : page==='home'?'flight':'workshop'} /> : <SceneHost scene={scene} profile={profile} author={!!settings.authorMode} nick={account ? account.name : null} onSave={onGameSave} onReward={onReward} onXp={onXp} mode={editor ? 'idle' : gmode} best={(settings.gameBest || {})[scene.game ? scene.game.id : ''] || 0} onOver={onGameOver} paused={gameState.state === 'running' || !!editor} animations={settings.animations !== false} hourOverride={settings.theme === 'day' ? 12 : settings.theme === 'night' ? 23 : settings.theme === 'evening' ? 19.2 : null} />}
+      {scene.id==='airship' ? <Orbit mode={leaving || ['preparing','starting','running'].includes(gameState.state) ? 'night' : page==='home'?'flight':'workshop'} /> : <SceneHost scene={scene} profile={profile} author={!!settings.authorMode} nick={account ? account.name : null} onSave={onGameSave} onReward={onReward} onXp={onXp} mode={editor ? 'idle' : gmode} best={(settings.gameBest || {})[scene.game ? scene.game.id : ''] || 0} onOver={onGameOver} paused={gameState.state === 'running' || !!editor} animations={settings.animations !== false} hourOverride={settings.theme === 'day' ? 12 : settings.theme === 'night' ? 23 : settings.theme === 'evening' ? 19.2 : null} />}
       <TitleBar />
       {picker && <Profiles close={()=>setPicker(false)}/>}
       {rewardsOpen && <RewardsModal profile={profile} onScene={chooseScene} onClose={() => setRewardsOpen(false)} />}
@@ -199,10 +198,6 @@ export default function App() {
                 <div className="brand-sub">Launcher</div>
               </div>
             </div>
-            <button className="switch-world" onClick={()=>setPicker(true)}>
-              <strong>{settings.local?settings.localName:settings.sky ? 'NotYourSpace · 1.20.1' : 'Villagers · 1.21.1'}</strong>
-              <small>{settings.local||settings.sky ? 'Сменить сборку  ›' : 'Новая сборка · Forge 1.20.1  ›'}</small>
-            </button>
             <nav>
               {nav.map((n) => (
                 <button key={n.id} className={'nav' + (page === n.id ? ' on' : '')} onClick={() => go(n.id)}>
@@ -230,7 +225,7 @@ export default function App() {
             </button>
           </aside>
           <main className={'content' + (page === 'studio' ? ' studio-host' : '')} key={page}>
-            {page === 'home' && <Home {...pageProps} />}
+            {page === 'home' && <Home key={settings.profileId} {...pageProps} />}
             {page === 'skins' && <Skins {...pageProps} />}
             {page === 'news' && <News {...pageProps} />}
             {page === 'mods' && <Mods {...pageProps} />}
@@ -239,7 +234,7 @@ export default function App() {
             {page === 'network' && <Network {...pageProps} />}
             {page === 'friends' && <Friends {...pageProps} />}
             {page === 'settings' && <Settings {...pageProps} />}
-            {page === 'author' && <Author {...pageProps} />}
+            {page === 'author' && <Author key={settings.profileId} {...pageProps} />}
             {page === 'studio' && settings.authorMode && <Studio {...pageProps} />}
           </main>
         </div>
@@ -335,6 +330,7 @@ export default function App() {
 }
 
 function Profiles({close}){
+  const {switchPack}=useApp();
   const [items,set]=useState([]),[name,rename]=useState(''),[forge,version]=useState(true),[error,fail]=useState(''),[busy,wait]=useState(false);
   useEffect(()=>{
     call('settings:profiles').then(set).catch(e=>fail(e.message));
@@ -343,13 +339,13 @@ function Profiles({close}){
   },[]);
   async function pick(data){
     wait(true);fail('');
-    try{await call('settings:switch',data)}catch(e){fail(e.message)}finally{wait(false)}
+    try{if(await switchPack(data))close()}catch(e){fail(e.message)}finally{wait(false)}
   }
   return <div className="space-shade" onClick={close}>
     <section role="dialog" aria-modal="true" aria-label="Сборки" className="space-picker" onClick={e=>e.stopPropagation()}>
       <button className="btn ghost" style={{float:'right'}} onClick={close} aria-label="Закрыть">✕</button>
       <h2>Сборки</h2>
-      <p>При смене сборки SpaceLauncher перезапустится. Папку можно изменить в настройках.</p>
+      <p>Выбери сборку для проверки обновлений. Папку можно изменить в настройках.</p>
       <div className="space-list">{items.map(v=><button key={v.id} className={'space-card '+v.id} disabled={busy||v.active} onClick={()=>pick({id:v.id})}>
         <b>{v.name}</b><span>{v.forge?'Forge 1.20.1':'NeoForge 1.21.1'}</span>
         <em>{v.active?'Выбрана':v.dir?'Открыть ›':'Выбрать папку ›'}</em>

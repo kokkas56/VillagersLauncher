@@ -1,5 +1,5 @@
 // Тихий пиксельный lofi прямо в лаунчере: аккорды, простая мелодия, мягкие барабаны и треск пластинки — всё синтезом
-// WebAudio, без файлов. Бесконечный: прогрессии меняются, мелодия каждый раз своя. По умолчанию выключен.
+// WebAudio, без файлов. Бесконечный: прогрессии меняются, мелодия каждый раз своя. Стандартная тема — космический лоу-фай.
 
 let ctx = null;
 let master = null;
@@ -12,7 +12,7 @@ let noiseBuf = null;
 
 // Треки: обычный + открываемые наградами мини-игр (другой темп, лад и тембр)
 const TRACKS = {
-  default: { bpm: 66, scale:[0,2,4,7,9,11],root:69,lead:'sine',pad:'sine',
+  default: { bpm: 61, scale:[0,2,4,7,9,11],root:69,lead:'sine',pad:'sine',
     progs:[[[41,48,52,55,57],[43,50,53,57,59],[40,47,50,55,59],[45,52,55,59,60]],
            [[38,45,48,52,53],[43,50,53,57,59],[36,43,47,50,52],[45,52,55,59,60]]] },
   classic: { bpm: 72, scale: [0, 2, 4, 7, 9], root: 72, lead: 'square', pad: 'triangle', progs: null },
@@ -110,16 +110,31 @@ function schedule() {
       tone('sine', hz(chord[0] - 12), t, STEP * 7, 0.12, 400);
     }
     if (s16 === 8) tone('sine', hz(prog[bar % 4][0] - 12), t, STEP * 6, 0.09, 400);
+    if(track===TRACKS.default){
+      const chord=prog[bar%4];
+      if(!s16)for(const n of chord.slice(1,4)){
+        tone('sine',hz(n+12)*1.003,t,STEP*27,.018,1750);
+        tone('sine',hz(n+12)*.997,t+STEP,STEP*23,.013,1650);
+      }
+      if([2,7,11].includes(s16)){
+        const note=chord[(bar+s16)%chord.length]+24;
+        tone('sine',hz(note),t,STEP*7,.020,2850);
+        tone('sine',hz(note+7),t+STEP*3,STEP*8,.006,2500);
+      }
+      if(s16===0 && bar%2===0)kick(t);
+      if(s16===12)hiss(t,.14,.018,'bandpass',1050);
+    }else{
     if (s16 === 0 || s16 === 10) kick(t);
     if (s16 === 4 || s16 === 12) hiss(t, 0.12, 0.08, 'bandpass', 1800);
     if (s16 % 2 === 0) hiss(t, 0.03, s16 % 4 === 2 ? 0.035 : 0.02, 'highpass', 7000);
+    }
     const m = melodyBar[s16];
     if (m && track === TRACKS.default) {
       tone('sine',hz(m+12),t+STEP*3,STEP*6,0.015,2600);
       tone('sine',hz(m),t+STEP*6,STEP*7,0.009,1600);
     }
     if (m) tone(track.lead, hz(m), t, STEP * 3, track.lead === 'sine' ? 0.05 : 0.025, 1500);
-    if (Math.random() < 0.06) hiss(t, 0.01, 0.015, 'highpass', 3000); // треск пластинки
+    if (track!==TRACKS.default && Math.random() < 0.06) hiss(t, 0.01, 0.015, 'highpass', 3000); // треск пластинки
     nextTime += STEP;
     step++;
   }
@@ -217,7 +232,7 @@ export async function renderTrackWav(id, opts = {}) {
     if (s16 % 2 === 0) hissO(t, 0.03, s16 % 4 === 2 ? 0.035 : 0.02, 'highpass', 7000);
     const m = mel[s16];
     if (m && !(last && s16 > 12)) toneO(tr.lead, hz(m), t, step * 3, tr.lead === 'sine' ? 0.05 : 0.025, 1500);
-    if (Math.random() < 0.06) hissO(t, 0.01, 0.015, 'highpass', 3000);
+    if (track!==TRACKS.default && Math.random() < 0.06) hissO(t, 0.01, 0.015, 'highpass', 3000);
   }
   const buf = await c.startRendering();
   const pcm = buf.getChannelData(0);
