@@ -2,8 +2,6 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { Readable } = require('stream');
-const { pipeline } = require('stream/promises');
 const { net } = require('electron');
 
 const UA = 'VillagersLauncher/1.0 (+https://github.com/kokkas56/VillagersLauncher)';
@@ -33,9 +31,11 @@ async function getBuffer(url, opts = {}) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-function sha1File(file) {
+const sha1File = file => hashFile(file, 'sha1');
+
+function hashFile(file, algorithm) {
   return new Promise((resolve, reject) => {
-    const h = crypto.createHash('sha1');
+    const h = crypto.createHash(algorithm);
     const s = fs.createReadStream(file);
     s.on('error', reject);
     s.on('data', (d) => h.update(d));
@@ -59,7 +59,8 @@ async function fileOk(file, sha1, size) {
 }
 
 // Скачивает url в file. onBytes(n) вызывается по мере загрузки.
-async function downloadFile(url, file, { sha1, size, onBytes, retries = 3, headers, decrypt } = {}) {
+async function downloadFile(url, file, { sha1, sha256, size, onBytes, retries = 3, headers, decrypt } = {}) {
+  if (sha256 && (sha1 || decrypt)) throw Error('Несовместимые параметры проверки файла');
   await fs.promises.mkdir(path.dirname(file), { recursive: true });
   const tmp = file + '.part';
   let lastErr;
@@ -80,16 +81,24 @@ async function downloadFile(url, file, { sha1, size, onBytes, retries = 3, heade
         await fs.promises.rename(tmp, file);
         return;
       }
-      const hash = crypto.createHash('sha1');
-      const src = Readable.fromWeb(res.body);
-      src.on('data', (chunk) => {
-        hash.update(chunk);
-        got += chunk.length;
-        if (onBytes) onBytes(chunk.length);
-      });
-      await pipeline(src, fs.createWriteStream(tmp));
-      const digest = hash.digest('hex');
-      if (sha1 && digest !== sha1) throw new Error(`Хеш не совпал: ${path.basename(file)}`);
+      // Finish each write before requesting the next buffer. Verify the file
+      // actually stored on disk, not just the input stream.
+      const out = await fs.promises.open(tmp, 'w');
+      try {
+        for await (const chunk of res.body) {
+          let offset = 0;
+          while (offset < chunk.length) {
+            const { bytesWritten } = await out.write(chunk, offset, chunk.length - offset, got);
+            if (!bytesWritten) throw Error('Ошибка записи файла');
+            got += bytesWritten;
+            offset += bytesWritten;
+          }
+          if (onBytes) onBytes(chunk.length);
+        }
+      } finally { await out.close(); }
+      const digest = (sha256 || sha1) && await hashFile(tmp, sha256 ? 'sha256' : 'sha1');
+      if (sha256 && size != null && got !== size) throw Error('Неполный архив Portable');
+      if ((sha256 || sha1) && digest !== (sha256 || sha1)) throw new Error(`Хеш не совпал: ${path.basename(file)}`);
       await fs.promises.rm(file, { force: true });
       await fs.promises.rename(tmp, file);
       return;

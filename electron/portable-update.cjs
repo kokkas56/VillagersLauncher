@@ -10,7 +10,7 @@ module.exports = function portableUpdater({ root, newer, send, ready }) {
   const repo = 'kokkas56/VillagersLauncher';
   const name = 'SpaceLauncher-Portable.zip';
   let pending, checking;
-  const warn = () => send('toast', {kind:'error', text:'Portable: обновление не удалось. Проверь свободное место и права на папку, затем нажми «Обновления».'});
+  const warn = () => send('toast', {kind:'error', text:'Portable: не удалось скачать или установить обновление. Проверь соединение и свободное место, затем нажми «Обновления».'});
 
   async function prepare(asset, version) {
     fs.mkdirSync(work, {recursive:true});
@@ -18,7 +18,7 @@ module.exports = function portableUpdater({ root, newer, send, ready }) {
     const helper = path.join(work, 'PortableUpdate.exe');
     fs.copyFileSync(path.join(process.resourcesPath, 'PortableUpdate.exe'), helper);
     let bytes = 0, last = -1;
-    await downloadFile(asset.browser_download_url, archive, {onBytes(n) {
+    await downloadFile(asset.browser_download_url, archive, {sha256:asset.digest.slice(7), size:asset.size, onBytes(n) {
       bytes += n;
       const percent = Math.min(99, Math.floor(100 * bytes / asset.size));
       if (percent !== last) {
