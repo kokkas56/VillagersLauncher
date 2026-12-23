@@ -27,21 +27,25 @@ module.exports = function portableUpdater({ root, newer, send, ready }) {
       }
     }});
     if (fs.statSync(archive).size !== asset.size) throw Error('Неполный архив Portable');
-    // The helper verifies and extracts the same open ZIP before reporting readiness.
+    // A relaunched Electron process must not inherit a pipe owned by the old instance.
+    const marker = path.join(work, 'ready-' + process.pid);
+    fs.rmSync(marker, {force:true});
     await new Promise((resolve, reject) => {
       const child = spawn(helper, [String(process.pid), asset.digest.slice(7), version], {
-        cwd:work, windowsHide:true, detached:true, stdio:['ignore','pipe','ignore']
+        cwd:work, windowsHide:true, detached:true, stdio:'ignore'
       });
-      child.once('error', reject);
-      child.once('exit', () => reject(Error('Не удалось подготовить Portable')));
-      const lines = require('readline').createInterface({input:child.stdout});
-      lines.once('line', line => {
-        if (line !== 'ready') return;
-        lines.close();
-        child.stdout.destroy();
+      const timer = setInterval(() => {
+        if (!fs.existsSync(marker)) return;
+        clearInterval(timer);
         child.unref();
         resolve();
-      });
+      }, 250);
+      function fail(err) {
+        clearInterval(timer);
+        reject(err);
+      }
+      child.once('error', fail);
+      child.once('exit', () => fail(Error('Не удалось подготовить Portable')));
     });
     pending = {state:'ready', version};
     ready(version);

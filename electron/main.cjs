@@ -5,6 +5,13 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 
+// A parent console (including an older updater) may close before the launcher.
+for (const stream of [process.stdout, process.stderr]) {
+  stream?.on('error', err => {
+    if (err.code !== 'EPIPE') throw err;
+  });
+}
+
 const portableRoot = require('./portable.cjs');
 if (portableRoot) {
   try {

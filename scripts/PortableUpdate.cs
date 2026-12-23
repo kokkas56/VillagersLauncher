@@ -100,10 +100,11 @@ class PortableUpdate {
             using (var parent = Process.GetProcessById(int.Parse(args[0]))) {
                 Prepare(args[1],args[2]);
                 if (parent.HasExited) return 1;
-                Console.WriteLine("ready");
-                Console.Out.Flush();
+                var marker = Path.Combine(work, "ready-" + parent.Id);
+                File.WriteAllText(marker, args[2]);
                 parent.WaitForExit();
                 closed = true;
+                File.Delete(marker);
             }
             Apply();
             return 0;
