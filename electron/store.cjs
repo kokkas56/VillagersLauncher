@@ -4,7 +4,9 @@ const path = require('path');
 const os = require('os');
 const { app, safeStorage } = require('electron');
 
-const DATA_DIR = path.join(app.getPath('appData'), 'VillagersLauncher');
+const DATA_DIR = app.getPath('userData');
+const portableRoot = require('./portable.cjs');
+const portableGame = portableRoot && path.join(portableRoot, 'MineVillagers');
 const RUNTIME_DIR = path.join(DATA_DIR, 'runtime');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
@@ -14,8 +16,9 @@ const SECRETS_FILE = path.join(DATA_DIR, 'secrets.bin');
 const totalMb = Math.floor(os.totalmem() / 1024 / 1024);
 
 const DEFAULTS = {
+  ...(portableRoot ? {portableRoot} : {}),
   language: 'ru',
-  gameDir: process.platform === 'win32' ? 'C:\\Games\\MineVillagers' : path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Application Support/MineVillagers' : '.minevillagers'),
+  gameDir: portableGame || (process.platform === 'win32' ? 'C:\\Games\\MineVillagers' : path.join(os.homedir(), process.platform === 'darwin' ? 'Library/Application Support/MineVillagers' : '.minevillagers')),
   memoryMaxMb: Math.min(8192, Math.max(3072, Math.floor(totalMb * 0.5 / 512) * 512)),
   memoryMinMb: 1024,
   width: 1600,
@@ -56,7 +59,7 @@ const DEFAULTS = {
   packRepo: 'kokkas56/MineVillagers-pack',
   // Режим автора
   authorMode: false,
-  authorSourceDir: 'C:\\Games\\MINEVILLAGERS',
+  authorSourceDir: portableGame || 'C:\\Games\\MINEVILLAGERS',
   studioPort: 47311, // «Студия»: порт живой связи с игрой (режим разработчика Kokk Story)
   studioBounds: null, // окно «Студия Кокка»: где стояло и какого размера
   studioPops: {}, // отдельные окна редакторов Студии
@@ -136,7 +139,7 @@ const SETTINGS_FILE = profiles.file;
 let settings = { ...DEFAULTS };
 try {
   if (fs.existsSync(SETTINGS_FILE)) {
-    const saved = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
+    const saved = profiles.load();
     settings = { ...DEFAULTS, ...saved };
     // старый список «не брать на сервер» (по кусочку имени) → «никогда на сервер», без прежних значений по умолчанию:
     // теперь клиентские моды определяются сами (и Floating Damage Numbers больше не выкидывается с сервера)
@@ -147,7 +150,7 @@ try {
       settings.serverModsNever = saved.serverExcludeMods.map((x) => String(x).trim()).filter((x) => x && !OLD.includes(x.toLowerCase()));
     }
     delete settings.serverExcludeMods;
-  } else if (fs.existsSync('C:\\Games\\MINEVILLAGERS\\Исходники')) {
+  } else if (!portableRoot && fs.existsSync('C:\\Games\\MINEVILLAGERS\\Исходники')) {
     // Компьютер автора: игра и исходники модов уже лежат здесь
     settings.gameDir = 'C:\\Games\\MINEVILLAGERS';
     settings.authorMode = false;

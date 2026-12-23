@@ -40,6 +40,20 @@ jobs:
       - name: Build installer (nightly)
         if: ${{ github.ref != 'refs/heads/release' && !startsWith(github.ref, 'refs/tags/v') }}
         run: npx electron-builder --win nsis --publish never
+      - name: Package Windows Portable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          New-Item release/win-unpacked/portable.flag -ItemType File
+          Push-Location release/win-unpacked
+          7z a -tzip -mx=5 ../SpaceLauncher-Portable.zip ./*
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Pop-Location
+          if ($env:GITHUB_REF -eq 'refs/heads/release' -or $env:GITHUB_REF -like 'refs/tags/v*') {
+            $tag = 'v' + (Get-Content package.json -Raw | ConvertFrom-Json).version
+            gh release upload $tag release/SpaceLauncher-Portable.zip --clobber
+          }
       - name: Upload nightly
         if: ${{ github.ref != 'refs/heads/release' && !startsWith(github.ref, 'refs/tags/v') }}
         shell: bash
@@ -48,7 +62,7 @@ jobs:
         run: |
           gh release view nightly >/dev/null 2>&1 || gh release create nightly --prerelease --title "Nightly" --notes "Тестовая сборка лаунчера с ветки main" --target main
           for f in release/*.exe; do cp "$f" "release/VillagersLauncher-nightly.exe"; done
-          gh release upload nightly release/VillagersLauncher-nightly.exe --clobber
+          gh release upload nightly release/VillagersLauncher-nightly.exe release/SpaceLauncher-Portable.zip --clobber
           powershell -Command "Compress-Archive -Path dist/* -DestinationPath ui-dist.zip -Force"
           gh release upload nightly ui-dist.zip --clobber
 

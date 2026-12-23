@@ -5,7 +5,20 @@ const fs = require('fs');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
 
-app.setPath('userData',path.join(app.getPath('appData'),'VillagersLauncher'));
+const portableRoot = require('./portable.cjs');
+if (portableRoot) {
+  try {
+    for (const [key, sub] of Object.entries({userData:'Launcher', sessionData:'Launcher', logs:'Logs', crashDumps:'CrashDumps', temp:'Temp'})) {
+      const dir = path.join(portableRoot, sub);
+      fs.mkdirSync(dir, {recursive:true});
+      fs.accessSync(dir, fs.constants.W_OK);
+      app.setPath(key, dir);
+    }
+  } catch (e) {
+    dialog.showErrorBox('SpaceLauncher Portable', 'Распакуй ZIP в папку с правом записи.\n' + e.message);
+    process.exit(1);
+  }
+} else app.setPath('userData',path.join(app.getPath('appData'),'VillagersLauncher'));
 if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'vlimg', privileges: { standard: true, secure: true, supportFetchAPI: true, bypassCSP: true } }]);
@@ -167,6 +180,9 @@ handle('settings:switch', async ({id,custom,author}={}) => {
     const pick=await dialog.showOpenDialog(win,{title:'Своя сборка — папка с mods',properties:['openDirectory','createDirectory']});
     if(pick.canceled)return false;
     dir=pick.filePaths[0];
+  } else if (portableRoot && !store.get().authorMode && store.profiles.needsFolder(id)) {
+    dir = path.join(portableRoot, 'NotYourSpace');
+    fs.mkdirSync(dir, {recursive:true});
   } else if(store.profiles.needsFolder(id)) {
     const answer=await dialog.showMessageBox(win,{type:'info',title:'Новая сборка',message:'NotYourSpace  ·  Forge 1.20.1',
       detail:'Выбери пустую папку вне Villagers. Старые миры и настройки останутся на месте. Сохранённый код друга подхватится автоматически. Новый код можно ввести в настройках сборки.'+(store.get().authorMode?' Для авторской сборки можно выбрать готовую папку game с NotYourSpace.':''),
@@ -1205,6 +1221,21 @@ function macUpdateCheck() {
 
 function setupUpdater() {
   if (DEV || !app.isPackaged) return;
+  if (portableRoot) {
+    checkLauncher = async () => {
+      const rel = await require('./net.cjs').getJson('https://api.github.com/repos/kokkas56/VillagersLauncher/releases/latest');
+      const version = String(rel.tag_name || '').replace(/^v/, '');
+      const asset = (rel.assets || []).find(a => a.name === 'SpaceLauncher-Portable.zip');
+      if (!asset || !newer(version, app.getVersion())) return {state:'latest', version:app.getVersion()};
+      const update = {state:'manual', version, url:asset.browser_download_url};
+      send('update-state', update);
+      return update;
+    };
+    const check = () => checkLauncher().catch(() => {});
+    setTimeout(check, 4000);
+    setInterval(check, 3 * 3600e3);
+    return;
+  }
   if (process.platform === 'darwin') { macUpdateCheck(); return; }
   let autoUpdater;
   try { autoUpdater = require('electron-updater').autoUpdater; } catch (_) { return; }

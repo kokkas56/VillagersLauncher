@@ -24,7 +24,20 @@ function init(data,defaults) {
     if(!['forge','neo'].includes(id))throw Error('Неизвестный профиль');
     return file(id==='forge');
   };
-  const read=id=>fs.existsSync(target(id))?JSON.parse(fs.readFileSync(target(id),'utf8')):id==='neo'?defaults:null;
+  function read(id) {
+    if (!fs.existsSync(target(id))) return id==='neo'?defaults:null;
+    const saved = JSON.parse(fs.readFileSync(target(id),'utf8'));
+    const root = require('./portable.cjs');
+    if (root && saved.portableRoot && root !== saved.portableRoot) {
+      for (const key of ['gameDir','authorSourceDir','lastPackDir','javaPath']) {
+        if (!saved[key]) continue;
+        const rel = path.relative(saved.portableRoot, saved[key]);
+        if (!path.isAbsolute(rel) && !rel.startsWith('..')) saved[key] = path.join(root, rel);
+      }
+      saved.portableRoot = root;
+    }
+    return saved;
+  }
   const sky=current==='forge'||(local&&read(current)?.minecraftVersion==='1.20.1');
   function ids(){return ['neo','forge',...fs.readdirSync(data).filter(x=>x.endsWith('.json')&&user(x.slice(0,-5))).map(x=>x.slice(0,-5))]}
   function list(){return ids().map(id=>{
@@ -65,6 +78,6 @@ function init(data,defaults) {
     fs.writeFileSync(marker+'.tmp',id);fs.renameSync(marker+'.tmp',marker);
     return true;
   }
-  return {sky,local,current,list,file:target(current),needsFolder:(id='forge')=>!read(id),validate,select};
+  return {sky,local,current,list,file:target(current),load:()=>read(current),needsFolder:(id='forge')=>!read(id),validate,select};
 }
 module.exports={repo,dirs,init,separate};
