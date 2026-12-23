@@ -2,6 +2,7 @@
 const fs=require('fs'), path=require('path'), crypto=require('crypto');
 const {repo,dirs}=require('./profiles.cjs');
 const early=require('./early.cjs'), net=require('./net.cjs');
+const shaders=require('./shaders.cjs');
 const archive='kokkas56/NotYourSpace-pack';
 function check(f) {
   const parts=f.path.split('/');
@@ -16,10 +17,18 @@ function source(root) {
     for(const de of fs.readdirSync(file,{withFileTypes:true})){
       const r=rel+'/'+de.name;
       if(de.name.startsWith('.') || de.isSymbolicLink()) continue;
+      if(rel==='shaderpacks'){
+        // Generated on the client from pinned Modrinth sources. Never upload
+        // generated Euphoria folders, individual settings or unrelated files.
+        if(shaders.packs.includes(de.name) || /EuphoriaPatches|^Complementary/i.test(de.name)) continue;
+        if(de.isDirectory()){
+          const inner=path.join(file,de.name,'shaders');
+          if(!fs.existsSync(inner) || !fs.lstatSync(inner).isDirectory()) continue;
+        }else if(!/\.zip$/i.test(de.name)) continue;
+      }
       if(de.isDirectory()){walk(r);continue}
       if(!de.isFile() || /(?:\.disabled|\.bak|\.log|\.part|\.key|\.pem|\.old|\.tmp|\.exe|\.cmd|\.ps1|\.bat|\.txt~)$/i.test(r)) continue;
       if(/^mods\//.test(r) && !/^mods\/[^/]+\.jar$/i.test(r)) continue;
-      if(/^shaderpacks\//.test(r) && !/^shaderpacks\/ItsNotYourSpace[^/]*\.zip$/i.test(r)) continue;
       if(/^config\//.test(r) && !/^config\/(?:fancymenu|ftbquests|openloader|paxi)\//i.test(r)){
         // Личные настройки из рабочей игры никогда не экспортируются.
         continue;

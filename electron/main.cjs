@@ -975,6 +975,14 @@ async function prepareGame({ verify = false, update = false, noUpdate = false } 
   if (manifest && (verify || !have || (!noUpdate && (update || s.autoUpdatePack)))) {
     await pack.sync(manifest, gameDir, progress, { verify });
   }
+  if (s.sky && !pack.isAuthorHome(gameDir) && !noUpdate && (manifest || have)) {
+    try {
+      await require('./shaders.cjs').install(gameDir, installed.javaPath, progress);
+    } catch (error) {
+      send('game-log', ['[shaderpacks] ' + error.message]);
+      send('toast', {kind:'warn', text:'Не все шейдеры установлены. Лаунчер повторит попытку при следующем запуске.'});
+    }
+  }
   if (hasPackIn(gameDir) && !samePath(store.get().lastPackDir, gameDir)) store.set({ lastPackDir: gameDir });
   if (repair) store.set({ repairPending: null });
   return { installed, gameDir };
