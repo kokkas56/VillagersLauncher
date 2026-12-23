@@ -226,7 +226,7 @@ function buildLaunch({ vanilla, neo, javaPath, account, gameDir, quickPlay, quic
       if (vanilla.id === '1.20.1' && lib.name === 'net.minecraftforge:fmlearlydisplay:1.20.1-47.4.10') {
         const name = 'fmlearlydisplay-1.20.1-47.4.10-nys.jar';
         const bytes = fs.readFileSync(path.join(__dirname, name));
-        if (crypto.createHash('sha256').update(bytes).digest('hex') !== '540147b5bcd5a51182cfb29816720eca7394db45c0fd6889f129f2f0827acca6') throw new Error('Повреждён экран загрузки NotYourSpace');
+        if (crypto.createHash('sha256').update(bytes).digest('hex') !== 'f38d0948105ecf15c7f54b098aa18733f29655f754748aacb2955eebc6cb8fff') throw new Error('Повреждён экран загрузки NotYourSpace');
         const target = path.join(LIB_DIR,'net','minecraftforge','fmlearlydisplay','1.20.1-47.4.10-nys',name);
         fs.mkdirSync(path.dirname(target),{recursive:true});
         if (!fs.existsSync(target) || !bytes.equals(fs.readFileSync(target))) fs.writeFileSync(target,bytes);
