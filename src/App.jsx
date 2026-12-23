@@ -253,6 +253,12 @@ export default function App() {
           <button className="btn sm ghost" onClick={async () => { await call('game:freshDir'); app.refreshPack(); }}>{t('Скачать заново')}</button>
         </div>
       )}
+      {update && update.state === 'downloading' && update.portable && (
+        <div className="update-banner" role="status">
+          <Icon name="download" />
+          <span>SpaceLauncher Portable {update.version} · {update.percent}%</span>
+        </div>
+      )}
       {update && update.state === 'manual' && (
         <div className="update-banner">
           <span>{t('Вышла новая версия лаунчера')} {update.version}</span>

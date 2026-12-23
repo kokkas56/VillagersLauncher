@@ -1222,18 +1222,23 @@ function macUpdateCheck() {
 function setupUpdater() {
   if (DEV || !app.isPackaged) return;
   if (portableRoot) {
-    checkLauncher = async () => {
-      const rel = await require('./net.cjs').getJson('https://api.github.com/repos/kokkas56/VillagersLauncher/releases/latest');
-      const version = String(rel.tag_name || '').replace(/^v/, '');
-      const asset = (rel.assets || []).find(a => a.name === 'SpaceLauncher-Portable.zip');
-      if (!asset || !newer(version, app.getVersion())) return {state:'latest', version:app.getVersion()};
-      const update = {state:'manual', version, url:asset.browser_download_url};
-      send('update-state', update);
-      return update;
-    };
-    const check = () => checkLauncher().catch(() => {});
-    setTimeout(check, 4000);
-    setInterval(check, 3 * 3600e3);
+    checkLauncher = require('./portable-update.cjs')({
+      root:portableRoot, newer, send,
+      ready(version) {
+        installNow = () => {
+          if (game || busy || server.running()) {
+            whenIdleInstall(version);
+            return;
+          }
+          installNow = null;
+          app.quit();
+        };
+        whenIdleInstall(version);
+      }
+    });
+    handle('app:installUpdate', () => {
+      if (installNow && !game && !busy && !server.running()) installNow();
+    });
     return;
   }
   if (process.platform === 'darwin') { macUpdateCheck(); return; }

@@ -45,6 +45,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /reference:System.IO.Compression.dll /out:release\win-unpacked\resources\PortableUpdate.exe scripts\PortableUpdate.cs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item release/win-unpacked/portable.flag -ItemType File
           Push-Location release/win-unpacked
           7z a -tzip -mx=5 ../SpaceLauncher-Portable.zip ./*
