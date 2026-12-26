@@ -2,6 +2,9 @@ const path=require('path'),fs=require('fs'),crypto=require('crypto');
 const files=require('./team-files.cjs');
 const github=require('./team-github.cjs');
 
+// Preview proposals included in release 5.
+const shipped=new Set(['nys-6dcc41b33602ef29820fd4fc','nys-c1551592e711e02c6781c46c']);
+
 module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock,play,copy,early,progress=()=>{},remote=github.service(store,undefined,undefined,early)}){
   function settings(){
     const s=store.get();
@@ -101,21 +104,13 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     const me=await remote.access(null,false,true);
     const w=workspace(me), history=w.history();
     let rows=[],warning='';
-    try{rows=(await remote.inbox(me)).map(r=>({...r,status:history[r.hash]||''}));}
+    try{rows=(await remote.inbox(me)).map(r=>({...r,status:history[r.hash]||(r.repo==='kokkas56/NotYourSpace-team'&&shipped.has(r.tag)?'archived':'')}));}
     catch(e){warning='Не удалось получить предложения. '+e.message;}
     settings();
-    return {name:me.name,login:me.login,repo:me.repo,owner:me.owner,work:w.work,exists:w.exists(),rows,warning,latest:me.v,version:w.version(),trial:w.trial};
+    return {name:me.name,login:me.login,repo:me.repo,owner:me.owner,work:w.work,exists:w.exists(),rows,warning,latest:me.v,version:w.version(),trial:w.trial,hasPreview:workspace(me,true).exists(),hasBackups:fs.existsSync(path.join(w.dir,'backups'))};
   });
   secure('trial',async({me,root,check},enable)=>{
-    if(enable===true){
-      const w=workspace(me,true);
-      if(!w.exists()){
-        await ask('Установить командный тест №5?', 'Отдельная папка, около 2 ГБ. Без Diagonal Walls и Fences, Steam ’n’ Rails и Arts & Crafts с Compat. Не переноси старые миры — из них могут исчезнуть блоки. Папка №4 и твои правки сохранятся.','Установить');
-        try{
-          await require('./team-trial.cjs').install({w,remote,early,progress,check,sources:[workspace(me,false).mirror,root]});
-        }finally{progress(null);}
-      }
-    }
+    if(enable===true&&!workspace(me,true).exists())throw Error('Старой папки теста нет');
     check();
     store.setSecret(trialKey(me),enable===true?'test-5':null);
     return true;
@@ -151,6 +146,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
   });
   secure('scan',({w})=>w.changes());
   secure('send',async({me,w,check},data)=>{
+    if(!me.owner&&!w.trial&&me.v>w.version())throw Error('Вышла новая версия. Нажми «Проверить изменения» ещё раз, чтобы сверить правки.');
     const title=String(data.title||'').trim(),note=String(data.note||'').trim();
     if(!title||title.length>90||note.length>260||/[\r\n]/.test(title))throw Error('Заголовок до 90 символов, описание до 260');
     const selected=new Map(data.files.map(f=>[f.path,f]));
@@ -205,7 +201,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     if(!fs.existsSync(path.join(dest,'mods')))throw Error('Проверь папку сборки');
     const items=await proposals(me,w,ids);
     if(mode==='test'&&items.some(i=>i.summary?.startsWith('Тест №5 · '))&&!w.trial)
-      throw Error('Перейди к тесту №5 в разделе «Моя копия»');
+      throw Error('Это старый тест №5. Его нельзя применить к текущей сборке');
     check();
     const plan=files.plan(dest,items,choices);
     if(plan.conflicts.length)return {conflicts:plan.conflicts};

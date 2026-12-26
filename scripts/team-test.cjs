@@ -230,3 +230,39 @@ test('choose text from two authors, invalidate edits after disk changes, select 
   write(p,'changed');
   assert.equal(files.plan(root,items,choices).conflicts.length,1);
 });
+
+test('release removes a locally edited file and collides with a new mod',async t=>{
+  const {root,data,write}=fixture(t),w=files.workspace(data,101);
+  await w.create(root,5);
+  const quest='config/ftbquests/quest.snbt',mod='mods/new.jar';
+  fs.writeFileSync(path.join(w.work,quest),'my quest');
+  fs.unlinkSync(path.join(root,quest));
+  fs.writeFileSync(path.join(w.work,mod),'my mod');
+  write(mod,'official');
+  write('mods/added.jar','added');
+  const {conflicts}=await w.update(root,6);
+  assert.equal(conflicts.length,2);
+  assert.equal(w.version(),5);
+  assert(!fs.existsSync(path.join(w.work,'mods/added.jar')));
+  const choices=Object.fromEntries(conflicts.map(c=>[c.id,{index:c.path===quest?0:1}]));
+  await w.update(root,6,choices);
+  assert.equal(fs.readFileSync(path.join(w.work,quest),'utf8'),'my quest');
+  assert.equal(fs.readFileSync(path.join(w.work,mod),'utf8'),'official');
+  const backups=path.join(w.dir,'backups');
+  assert.equal(fs.readFileSync(path.join(backups,fs.readdirSync(backups)[0],'original',mod),'utf8'),'my mod');
+  assert.deepEqual((await w.changes()).map(f=>f.path),[quest]);
+});
+test('archive only shipped previews and stop stale sends',async t=>{
+  const {root,data}=fixture(t),handlers={},me={id:81,owner:false,v:5};
+  const repo='kokkas56/NotYourSpace-team';
+  const rows=['nys-6dcc41b33602ef29820fd4fc','nys-c1551592e711e02c6781c46c','new'].map(tag=>({repo,tag,hash:tag}));
+  const store={profiles:{current:'forge'},DATA_DIR:data,get:()=>({sky:true,gameDir:root}),getSecret:()=>true};
+  setup({handle:(k,v)=>handlers[k]=v,store,lock(){},unlock(){},remote:{access:async()=>me,inbox:async()=>rows}});
+  await handlers['team:create']();
+  me.v=6;
+  const state=await handlers['team:list']();
+  assert.equal(state.latest,6);
+  assert.equal(state.version,5);
+  assert.deepEqual(state.rows.map(r=>r.status),['archived','archived','']);
+  await assert.rejects(handlers['team:send']({}),/Вышла новая версия/);
+});

@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useState,useRef} from 'react';
 import {call,on,fmtBytes,fmtDate} from '../lib/api.js';
 import {useApp} from '../lib/app.jsx';
 import {Section,Empty} from '../components/ui.jsx';
@@ -22,7 +22,7 @@ export default function Team({go,onCount}){
   const [device,setDevice]=useState(null),[account,setAccount]=useState('');
   useEffect(()=>on('team-login',setDevice),[]);
   const [user,setUser]=useState(null),[busy,setBusy]=useState(''),[error,fail]=useState('');
-  const [tab,setTab]=useState('inbox'),[members,setMembers]=useState([]),[code,setCode]=useState('');
+  const [tab,setTab]=useState(null),[members,setMembers]=useState([]),[code,setCode]=useState('');
   const [login,setLogin]=useState(''),[name,setName]=useState(''),[issued,setIssued]=useState('');
   const [rename,setRename]=useState(null);
   const [files,setFiles]=useState(null),[picked,pick]=useState([]),[title,setTitle]=useState(''),[note,setNote]=useState('');
@@ -35,8 +35,9 @@ export default function Team({go,onCount}){
   }
   async function load(){
     let u;
-    try{u=await api('list');}catch(e){setUser(null);setMembers([]);setIssued('');setTab('inbox');onCount(0);throw e;}
+    try{u=await api('list');}catch(e){setUser(null);setMembers([]);setIssued('');setTab(null);onCount(0);throw e;}
     setUser(u);
+    if(u)setTab(prev=>prev||(u.owner?'inbox':'work'));
     if(u?.warning)fail(u.warning);
     onCount(u?.rows.filter(x=>!x.status).length||0);
     choose(prev=>prev.filter(id=>u?.rows.some(r=>r.hash===id)));
@@ -45,17 +46,30 @@ export default function Team({go,onCount}){
   const refreshMembers=async()=>setMembers(await api('members'));
   const copy=text=>run('Копирую',async()=>{await api('copy',text);toast('Скопировано','ok');});
   const refresh=()=>run('Проверяю GitHub',async()=>{await load();if(tab==='people')await refreshMembers();});
-  const tabs=[['inbox','Предложения'],['work','Моя копия'],...(user?.owner?[['people','Участники']]:[])];
+  const tabs=[['inbox','Предложения'],['work','Разработка'],...(user?.owner?[['people','Участники']]:[])];
   const rows=user?.rows.filter(r=>!!r.status===history)||[];
   const select=next=>{choose(next);setReview(null);};
-  function sync(play,choices={}){
+  const switchPreview=()=>run('Переключаю папку',async()=>{
+    await api('trial',!user.trial);setFiles(null);pick([]);select([]);await load();
+  });
+  const attempted=useRef('');
+  useEffect(()=>{
+    if(tab!=='work'||busy||pending||!user?.exists||user.owner||user.trial||!(user.latest>user.version))return;
+    const key=user.work+'@'+user.latest;
+    if(attempted.current===key)return;
+    attempted.current=key;
+    sync('update');
+  },[tab,user,busy,pending]);
+  function sync(action,choices={}){
     run('Проверяю обновление рабочей копии',async()=>{
-      const res=await api('sync',choices);
-      if(res.conflicts){resolve({mode:'sync',conflicts:res.conflicts,play});return;}
+      const res=user.owner||user.trial?{}:await api('sync',choices);
+      if(res.conflicts){resolve({mode:'sync',conflicts:res.conflicts,action});return;}
       resolve(null);
       if(res.version){setFiles(null);await load();toast('Рабочая копия обновлена до #'+res.version,'ok');}
-      else if(!play)toast('Установлена актуальная версия','ok');
-      if(play)await api('play');
+      else if(action==='update')toast('Установлена актуальная версия','ok');
+      if(action==='play')await api('play');
+      if(action==='open')await api('open');
+      if(action==='scan'){setFiles(await api('scan'));pick([]);}
     });
   }
   function inspect(mode,choices=mode==='test'?{}:review?.choices||{},selection=ids,copyPrompt=false){
@@ -93,7 +107,7 @@ export default function Team({go,onCount}){
     {error&&<p className="tm-error" role="alert">{error}</p>}
     <fieldset disabled={!!busy}>
     {pending?<Resolve key={pending.conflicts.map(c=>c.id).join()} pending={pending} cancel={()=>resolve(null)}
-      apply={choices=>pending.mode==='sync'?sync(pending.play,choices):inspect(pending.mode,choices)}/>:
+      apply={choices=>pending.mode==='sync'?sync(pending.action,choices):inspect(pending.mode,choices)}/>:
     !user?<Section title={settings.authorMode?'Вход автора':'Подключение к команде'} icon="friends">
       <p>Подтверди вход в GitHub в браузере. Одноразовый код для сайта скопируется автоматически.</p>
       {access}
@@ -108,7 +122,7 @@ export default function Team({go,onCount}){
     </Section>:<>
       <div className="tm-actions tm-tabs">{tabs.map(([id,text])=><button key={id} className={'btn '+(id===tab?'primary':'ghost')} onClick={()=>{setTab(id);if(id==='people')run('Загружаю участников',refreshMembers);}}>{text}</button>)}
         <div className="grow"/>
-        {!user.owner&&<button className="btn ghost" onClick={()=>run('Отключаю код',async()=>{await api('leave');setUser(null);onCount(0);})}>Забыть код</button>}
+        {!user.owner&&<button className="btn ghost" onClick={()=>run('Отключаю код',async()=>{await api('leave');setTab(null);setFiles(null);setUser(null);onCount(0);})}>Забыть код</button>}
       </div>
       {tab==='people'&&<>
         <Section title="Выдать личный код" icon="user">
@@ -145,25 +159,32 @@ export default function Team({go,onCount}){
         </Section>
       </>}
       {tab==='work'&&<>
-        <Section title={user.trial?'Активен тест №5 · только новые миры':'Тест №5 · Артур и Феникс'} icon="layers">
-          <p>Отдельная папка для команды. Punchy сохранён. Убраны Diagonal Walls и Fences, Steam ’n’ Rails, Arts &amp; Crafts и Compat. Не открывай здесь старые миры — пропадут блоки.</p>
-          <button className="btn primary" onClick={()=>run('Переключаю копию',async()=>{
-            await api('trial',!user.trial);setFiles(null);pick([]);select([]);await load();
-          })}>{user.trial?'Вернуться к основной копии':'Перейти к тесту №5'}</button>
-        </Section>
-        <Section title="Рабочая копия" icon="layers">
-          {!user.trial&&<p>{user.owner?'Копия создаётся из папки автора.':'Перед тестом лаунчер загрузит обновления. Если тот же файл изменён у тебя и у автора, выбери итог вручную.'} Кнопка «Заново» сохранит старую копию рядом.</p>}
-          {!user.owner&&!user.trial&&<p>Доступна #{user.latest}{user.exists?' · В работе #'+user.version:''} · Для хранения оригинала и копии нужно место на диске.</p>}
-          <small className="tm-path">{user.work}</small>
-          <div className="tm-actions">
-            {!user.trial&&<button className={'btn '+(user.exists?'ghost':'primary')} onClick={()=>run('Копирую сборку',async()=>{await api('create');setFiles(null);await load();})}>{user.exists?'Заново':'Создать копию'}</button>}
-            {user.exists&&<>
-              <button className="btn" onClick={()=>run('Открываю',()=>api('open'))}>Открыть папку</button>
-              {!user.owner&&!user.trial&&<button className="btn" onClick={()=>sync(false)}>Обновить копию</button>}
-              <button className="btn" onClick={()=>user.owner?run('Запускаю',()=>api('play')):sync(true)}><Icon name="play"/> Тестировать</button>
-              <button className="btn primary" onClick={()=>run('Сравниваю файлы',async()=>{setFiles(await api('scan'));pick([]);})}>Проверить изменения</button>
+        <Section title={user.trial?'Старая папка теста №5':'Папка разработки'} icon="layers">
+          {user.trial?<p>Эта папка больше не обновляется. После перехода к разработке файлы теста останутся на диске.</p>:
+            user.owner?<p>Здесь можно проверить предложения отдельно от папки автора. Для выпуска используй раздел «Автор».</p>:<>
+              <p><b>{user.exists?'В папке '+(user.version?'№'+user.version:'версия неизвестна')+' · ':''}{user.latest?'Доступна №'+user.latest:'Ожидаем выпуск от Кокка'}</b></p>
+              <p>{user.exists?'Меняй файлы только в этой папке. Проверь их в игре, затем нажми «Проверить изменения», отметь файлы и нажми «Отправить Кокку».':'Создай отдельную папку для правок. Обычная игра и твои миры останутся на месте.'}</p>
+              <p>Лаунчер обновляет папку автоматически. Если вы с Кокком измените один файл, ты выберешь, что сохранить.</p>
             </>}
+          {user.exists&&<p className="tm-note">{user.work}</p>}
+          <div className="tm-actions">
+            {!user.exists&&!user.trial&&<button className="btn primary" disabled={!user.owner&&!user.latest} onClick={()=>run('Готовлю папку разработки',async()=>{await api('create');setFiles(null);await load();})}>Создать папку разработки</button>}
+            {user.exists&&<>
+              <button className="btn" onClick={()=>sync('open')}>Открыть папку</button>
+              <button className="btn" onClick={()=>sync('play')}><Icon name="play"/> Тестировать</button>
+              <button className="btn primary" onClick={()=>sync('scan')}>Проверить изменения</button>
+              {!user.owner&&!user.trial&&user.latest>user.version&&<button className="btn" onClick={()=>sync('update')}>Обновить до №{user.latest}</button>}
+            </>}
+            {user.trial&&<button className="btn primary" onClick={()=>switchPreview()}>Вернуться к разработке</button>}
           </div>
+          {(user.hasBackups||(!user.trial&&(user.hasPreview||user.owner&&user.exists)))&&<details>
+            <summary>Дополнительно</summary>
+            <div className="tm-actions">
+              {user.hasBackups&&<button className="btn ghost" onClick={()=>run('Открываю',()=>api('open','backups'))}>Резервные копии</button>}
+              {user.owner&&user.exists&&!user.trial&&<button className="btn ghost" onClick={()=>run('Создаю копию',async()=>{await api('create');setFiles(null);await load();})}>Заново из папки автора</button>}
+              {user.hasPreview&&!user.trial&&<button className="btn ghost" onClick={()=>switchPreview()}>Старые файлы теста №5</button>}
+            </div>
+          </details>}
         </Section>
         {files&&<Section title={'Изменения · '+files.length} icon="pencil">
           {!files.length?<Empty>Новых изменений нет</Empty>:<>
@@ -177,14 +198,14 @@ export default function Team({go,onCount}){
                 const first=picked[0].split('/').pop().slice(0,68);
                 const auto=first+(picked.length>1?' и ещё '+(picked.length-1):'');
                 await api('send',{title:title.trim()||auto,note,files:files.filter(f=>picked.includes(f.path)),team});
-                setFiles(null);setTitle('');setNote('');setTeam(false);setTab('inbox');await load();toast('Отправлено','ok');
+                setFiles(null);setTitle('');setNote('');setTeam(false);await load();toast(team||user.owner?'Отправлено команде':'Отправлено Кокку','ok');
               })}>{team||user.owner?'Отправить команде':'Отправить Кокку'}</button>
             </div>
           </>}
         </Section>}
       </>}
       {tab==='inbox'&&<>
-        <Section title={history?'Обработанные на этом компьютере':'Новые предложения'} icon="bell" right={<button className="link-btn" onClick={()=>{setHistory(!history);select([]);}}>{history?'К новым':'Архив'}</button>}>
+        <Section title={history?'Архив предложений':'Новые предложения'} icon="bell" right={<button className="link-btn" onClick={()=>{setHistory(!history);select([]);}}>{history?'К новым':'Архив'}</button>}>
           <p>Выбери одно или несколько обновлений. Перед запуском чужих модов и скриптов проверь их содержимое. Тестовая копия отделяет файлы игры, но не изолирует программы от компьютера.</p>
           {!rows.length&&<Empty>{history?'Архив пуст':'Предложений пока нет'}</Empty>}
           {rows.map(r=><label className="tm-row tm-choice" key={r.hash}>
@@ -198,7 +219,7 @@ export default function Team({go,onCount}){
               if(!incoming.length){toast('Новых правок от помощников пока нет','info');return;}
               select(incoming);inspect('review',{},incoming,true);
             }}>Все правки → запрос на объединение</button>}
-            <button className="btn" disabled={!ids.length} onClick={()=>inspect('test')}>В тестовую копию</button>
+            <button className="btn" disabled={!ids.length} onClick={()=>inspect('test')}>В папку разработки</button>
             {user.owner&&<button className="btn primary" disabled={!ids.length} onClick={()=>inspect('review')}>{review?'Обновить проверку':'Подготовить для Codex'}</button>}
             {!history&&<button className="btn ghost" disabled={!ids.length} onClick={()=>run('В архив',async()=>{await api('archive',ids);select([]);await load();})}>В архив</button>}
           </div>}
