@@ -332,6 +332,12 @@ export default function Author() {
         <div>
         <Section title={t('Локальные изменения')} icon="layers" right={changes && <span className="muted small">{changes.files.length} {t('файлов')}, {fmtBytes(changes.totalSize)}</span>}>
           <p className="muted small">{t('Ты меняешь моды и конфиги прямо в папке игры и играешь с ними — у остальных ничего не меняется, пока не нажмёшь «Залить сборку».')}</p>
+          {changes?.upload && (n>0||optChanged) && <p className="muted small">
+            {changes.upload.first?'Первый выпуск в новом формате · полная загрузка. ':'Загрузка изменений. '}
+            {changes.upload.count?'Файлов к отправке — '+changes.upload.count+' · около '+fmtBytes(changes.upload.bytes)+' с учётом обеих копий. ':'Только список файлов. '}
+            {changes.removed.length>0&&'У игроков будут удалены файлы из сборки — '+changes.removed.length+'. '}
+            Для установки нужен SpaceLauncher 1.4.13 или новее.
+          </p>}
           {changes && n === 0 && !optChanged && <div className="ok-box"><Icon name="check" /> {t('Всё уже залито: у игроков та же сборка, что у тебя.')}</div>}
           {changes && n > 0 && (
             <div className="flist">

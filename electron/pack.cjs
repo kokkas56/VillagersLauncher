@@ -128,7 +128,7 @@ function topLevelSummary(dir, files) {
   return [...map.values()].sort((a, b) => (b.included - a.included) || b.size - a.size || a.name.localeCompare(b.name));
 }
 
-async function scanSource(dir, onProgress) {
+async function scanSource(dir, onProgress, force=false) {
   const files = listSourceFiles(dir);
   const cache = hashCache(dir);
   const out = [];
@@ -136,8 +136,8 @@ async function scanSource(dir, onProgress) {
   for (const it of files) {
     const abs = it.abs || path.join(dir, it.path);
     let st;
-    try { st = fs.statSync(abs); } catch (_) { continue; }
-    const e = { path: it.path, size: st.size, sha1: await cache.sha1(abs) };
+    try { st = fs.statSync(abs); } catch (e) { if(force)throw e;continue; }
+    const e = { path: it.path, size: st.size, sha1: await cache.sha1(abs,force) };
     if (it.seed) e.seed = true;
     out.push(e);
     if (onProgress && ++i % 25 === 0) onProgress({ stage: 'scan', text: `Проверяю файлы ${i}/${files.length}`, bytes: i, total: files.length });
@@ -456,7 +456,8 @@ async function localChanges(progress) {
     if (!p) added.push(f); else if (p.sha1 !== f.sha1 || !!p.seed !== !!f.seed) changed.push(f);
   }
   for (const [p, f] of prev) if (!cur.has(p)) removed.push(f);
-  return { manifest, files, added, changed, removed, totalSize: files.reduce((a, f) => a + f.size, 0), topLevel: topLevelSummary(s.authorSourceDir, files), packMode: s.packMode || 'full' };
+  const upload=store.get().sky?require('./sky-files.cjs').estimate(files,manifest):null;
+  return { manifest, files, added, changed, removed, upload, totalSize: files.reduce((a, f) => a + f.size, 0), topLevel: topLevelSummary(s.authorSourceDir, files), packMode: s.packMode || 'full' };
 }
 
 function safeAssetName(sha1, rel) {
@@ -836,6 +837,12 @@ async function setEarlyFreeAt(tag, freeAt) {
 }
 
 async function deleteEarly(tag) {
+  if(store.get().sky){
+    const releases=(await early.keys(true)).releases;
+    if(!releases[tag])throw Error('Не удалось проверить список выпусков. Удаление отменено.');
+    const dependent=Object.values(releases).find(r=>r.sources?.includes(tag));
+    if(dependent)throw Error('Этот выпуск содержит файлы для №'+dependent.version+'. Удаление сломает установку.');
+  }
   const token = store.getSecret('githubToken');
   try {
     const er = await gh('GET', `/repos/${repo()}/releases/tags/${tag}`, token);

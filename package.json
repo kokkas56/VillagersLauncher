@@ -1,7 +1,7 @@
 {
   "name": "villagerslauncher",
   "productName": "SpaceLauncher",
-  "version": "1.4.12",
+  "version": "1.4.13",
   "description": "SpaceLauncher · NotYourSpace и MineVillagers",
   "author": "Kokk",
   "license": "UNLICENSED",
@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build:ui": "vite build",
-    "check": "node scripts/check.cjs && node scripts/team-test.cjs && node scripts/trial-test.cjs",
+    "check": "node scripts/check.cjs && node scripts/team-test.cjs && node scripts/trial-test.cjs && node scripts/sky-test.cjs",
     "dist": "vite build && electron-builder --win nsis --publish never",
     "release": "vite build && electron-builder --win nsis --publish always"
   },
