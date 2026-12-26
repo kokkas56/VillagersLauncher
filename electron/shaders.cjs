@@ -10,7 +10,31 @@ const ht = un + '_HTFC4_edition';
 const ep = ' + EuphoriaPatches_1.8.6';
 const combat = 'NYS-Combat-r5.7.1';
 const orbit = 'NYS-Combat-Orbit-1.zip';
-const packs = [re, ht, combat, orbit, re+ep, un+ep];
+const art = 'NYS Art - Unbound 5.7.1 (EP 1.8.6)';
+const packs = [re, ht, combat, orbit, re+ep, un+ep, art];
+
+// Apply only Art's edits to a freshly generated, pinned Unbound tree.
+// Positive lengths copy, negative lengths skip. Strings insert new text.
+function buildArt(output, patch) {
+  const root = path.join(output, art);
+  fs.cpSync(path.join(output, un+ep), root, {recursive:true, force:false, errorOnExist:true});
+  const hash = value => crypto.createHash('sha256').update(value).digest('hex');
+  for (const [file, {base, result, ops}] of Object.entries(patch.edits)) {
+    const target = path.join(root, file);
+    const input = fs.readFileSync(target, 'utf8').replace(/\r/g, '');
+    if (hash(input) !== base) throw Error('NYS Art · другая версия '+file);
+    let at = 0, text = '';
+    for (const op of ops) {
+      if (typeof op === 'string') text += op;
+      else {
+        if (op > 0) text += input.slice(at, at+op);
+        at += Math.abs(op);
+      }
+    }
+    if (at !== input.length || hash(text) !== result) throw Error('NYS Art · ошибка сборки '+file);
+    fs.writeFileSync(target, text);
+  }
+}
 const sources = [
   [re+'.zip', 'HVnmMxH1/versions/836bPNGo', '24a20634a7832d422d3cd5023be16829f26840e25c69404dd418306ea79f63f0', 522970],
   [un+'.zip', 'R6NEzAwj/versions/d8rcvDTp', '5cbf4d99bc7ce4f0df5c15974d276e0949bf6974d48d88a77d5e307b0b9be8af', 522973],
@@ -45,7 +69,7 @@ async function install(game, javaPath, progress) {
   const output = path.join(work,'output');
   const patches = JSON.parse(require('zlib').gunzipSync(fs.readFileSync(path.join(__dirname,'shaders.json.gz'))));
   try {
-    const needEP = missing.some(n => n.endsWith(ep));
+    const needEP = missing.some(n => n.endsWith(ep) || n === art);
     const files = [];
     for (const [name,id,sha256,size] of sources) {
       if (!needEP && name.endsWith('.jar')) continue;
@@ -69,6 +93,11 @@ async function install(game, javaPath, progress) {
       const cli = javaPath.replace(/javaw\.exe$/i,'java.exe');
       await execFile(fs.existsSync(cli)?cli:javaPath,['-cp',helper+path.delimiter+patcher,'ShaderSetup',base,unbound],
         {cwd:work,windowsHide:true,timeout:120000});
+    }
+    if (missing.includes(art)) {
+      const patch = require('./art-shader.json');
+      buildArt(output, patch);
+      patches.settings[art+'.txt'] = patch.settings;
     }
     for (const name of missing) {
       const src = path.join(output,name);
