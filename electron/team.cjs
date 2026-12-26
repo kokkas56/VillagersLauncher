@@ -43,7 +43,24 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
       }finally{unlock();}
     });
   }
-  handle('team:login',async()=>{settings();await remote.login();return true;});
+  let signingIn=false;
+  handle('team:login',async()=>{
+    settings();
+    if(signingIn)throw Error('Вход в GitHub уже выполняется');
+    signingIn=true;
+    const win=window();
+    try{
+      return await remote.login(code=>{
+        if(win.isDestroyed())return;
+        try{copy(code);}catch{}
+        win.webContents.send('team-login',code);
+        shell.openExternal('https://github.com/login/device').catch(()=>{});
+      });
+    }finally{
+      signingIn=false;
+      if(!win.isDestroyed())win.webContents.send('team-login',null);
+    }
+  });
   handle('team:join',async code=>{
     if(settings().authorMode)throw Error('У автора уже есть доступ');
     await ask('Подключить аккаунт GitHub к разработке?',

@@ -17,7 +17,7 @@ contextBridge.exposeInMainWorld('vl', {
     return r.data;
   },
   on(event, cb) {
-    if (!ALLOWED_EVENTS.includes(event)) return () => {};
+    if (event!=='team-login'&&!ALLOWED_EVENTS.includes(event)) return () => {};
     const fn = (_e, data) => cb(data);
     ipcRenderer.on(event, fn);
     return () => ipcRenderer.removeListener(event, fn);

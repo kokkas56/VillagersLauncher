@@ -1,4 +1,5 @@
 node_modules/
+.gh-build/
 dist/
 release/
 *.log

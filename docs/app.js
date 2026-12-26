@@ -96,10 +96,19 @@
       box.appendChild(el('p', 'empty', 'Не удалось загрузить новости. Они есть в лаунчере во вкладке «Новости».'));
     }
     try {
-      const r = await gh(LAUNCHER + '/releases/latest');
+      const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
+      let r = await gh(LAUNCHER + '/releases/latest');
+      if(isMac && !(r.assets||[]).some(a=>/mac-arm64\.dmg$/i.test(a.name)))r=await gh(LAUNCHER + '/releases/tags/v1.4.8');
+      for(const [id,arch] of [['dl-mac-arm','arm64'],['dl-mac-intel','x64']]){
+        const link=document.getElementById(id);
+        const asset=(r.assets||[]).find(a=>a.name==='VillagersLauncher-mac-'+arch+'.dmg');
+        if(link&&asset){
+          link.href=asset.browser_download_url;
+          if(isMac&&arch==='arm64')document.getElementById('download').href=link.href;
+        }
+      }
       const v = document.getElementById('launcher-version');
       if (v && r.tag_name) {
-        const isMac = /Mac/i.test(navigator.platform || navigator.userAgent);
         const asset = (r.assets || []).find((a) => (isMac ? /mac-arm64\.dmg$/i : /\.exe$/i).test(a.name));
         v.textContent = 'Версия ' + r.tag_name.replace(/^v/, '') + (isMac ? ' · macOS' : ' · Windows 10/11') + (asset ? ' · ' + Math.round(asset.size / 1048576) + ' МБ' : '');
       }

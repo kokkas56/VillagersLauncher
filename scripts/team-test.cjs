@@ -3,6 +3,22 @@ const assert=require('node:assert/strict');
 const fs=require('fs'),os=require('os'),path=require('path');
 const files=require('../electron/team-files.cjs'),github=require('../electron/team-github.cjs');
 const setup=require('../electron/team.cjs');
+test('Windows login opens only GitHub and recognizes split device prompts once',async()=>{
+  const {PassThrough}=require('node:stream');
+  const stream=new PassThrough(),calls=[],handlers={};
+  const remote={login:async onCode=>{
+    require('../electron/gh-binary.cjs').watchLogin(stream,onCode);
+    stream.write('! First copy your one-time code: ABCD-');
+    stream.write('2345\nOpen this URL to continue in your web browser: https://example.invalid');
+    stream.end('! First copy your one-time code: WXYZ-9876\n');
+    return 'alice';
+  }};
+  setup({handle:(k,v)=>handlers[k]=v,remote,store:{profiles:{current:'forge'},get:()=>({sky:true})},
+    copy:c=>calls.push(c),shell:{openExternal:async u=>calls.push(u)},
+    window:()=>({isDestroyed:()=>false,webContents:{send:(event,c)=>calls.push([event,c])}})});
+  assert.equal(await handlers['team:login'](),'alice');
+  assert.deepEqual(calls,['ABCD-2345',['team-login','ABCD-2345'],'https://github.com/login/device',['team-login',null]]);
+});
 const fixture=t=>{
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nys-test-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));

@@ -1,4 +1,5 @@
 const {execFile}=require('child_process');
+const {binary}=require('./gh-binary.cjs');
 const fs=require('fs'),os=require('os'),path=require('path');
 const archive='kokkas56/NotYourSpace-pack',channel='kokkas56/NotYourSpace-delivery';
 async function cli(args,body){
@@ -11,7 +12,7 @@ async function cli(args,body){
 }
 function once(args,body){
   return new Promise((resolve,reject)=>{
-    const proc=execFile('gh',['api',...args],{cwd:os.homedir(),windowsHide:true,timeout:300000,maxBuffer:4194304},(err,out)=>{
+    const proc=execFile(binary(),['api',...args],{cwd:os.homedir(),windowsHide:true,timeout:300000,maxBuffer:4194304},(err,out)=>{
       if(err)return reject(Error('GitHub CLI — проверь вход и права на закрытый архив'));
       try{resolve(JSON.parse(out))}catch{reject(Error('Неверный ответ GitHub'))}
     });
@@ -36,7 +37,7 @@ async function connect(repo=archive){
     try{
       fs.writeFileSync(target,buf);
       for(let i=0;i<6;i++){
-        const ok=await new Promise(resolve=>execFile('gh',['release','upload',r.tag_name,target,'-R',repo,'--clobber'],{cwd:folder,timeout:1800000,windowsHide:true},err=>resolve(!err)));
+        const ok=await new Promise(resolve=>execFile(binary(),['release','upload',r.tag_name,target,'-R',repo,'--clobber'],{cwd:folder,timeout:1800000,windowsHide:true},err=>resolve(!err)));
         const found=(await api('GET','/repos/'+repo+'/releases/'+r.id+'/assets?per_page=100')).find(a=>a.name===file);
         if(found?.digest===hash)return found;
         await new Promise(resolve=>setTimeout(resolve,5000));

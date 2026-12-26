@@ -1,7 +1,7 @@
 {
   "name": "villagerslauncher",
   "productName": "SpaceLauncher",
-  "version": "1.4.8",
+  "version": "1.4.9",
   "description": "SpaceLauncher · NotYourSpace и MineVillagers",
   "author": "Kokk",
   "license": "UNLICENSED",
@@ -44,7 +44,11 @@
       "package.json"
     ],
     "asar": true,
+    "beforePack": "./scripts/bundle-gh.cjs",
     "win": {
+      "extraResources": [
+        {"from": ".gh-build", "to": "github-cli", "filter": ["gh.exe", "LICENSE.txt"]}
+      ],
       "target": [
         {
           "target": "nsis",

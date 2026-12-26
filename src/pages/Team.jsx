@@ -1,5 +1,5 @@
 import React,{useEffect,useState} from 'react';
-import {call,fmtBytes,fmtDate} from '../lib/api.js';
+import {call,on,fmtBytes,fmtDate} from '../lib/api.js';
 import {useApp} from '../lib/app.jsx';
 import {Section,Empty} from '../components/ui.jsx';
 import Icon from '../components/Icon.jsx';
@@ -19,6 +19,8 @@ function FileList({files,selected,pick}){
 export default function Team({go,onCount}){
   const {toast,settings,refreshPack,progress}=useApp();
   const [pending,resolve]=useState(null);
+  const [device,setDevice]=useState(null),[account,setAccount]=useState('');
+  useEffect(()=>on('team-login',setDevice),[]);
   const [user,setUser]=useState(null),[busy,setBusy]=useState(''),[error,fail]=useState('');
   const [tab,setTab]=useState('inbox'),[members,setMembers]=useState([]),[code,setCode]=useState('');
   const [login,setLogin]=useState(''),[name,setName]=useState(''),[issued,setIssued]=useState('');
@@ -72,8 +74,8 @@ export default function Team({go,onCount}){
     });
   }
   const access=<div className="tm-actions">
-    <button className="btn" onClick={()=>run('Вставь код из буфера в окне GitHub и подтверди вход',async()=>{await api('login');await load();})}>Войти в GitHub</button>
-    <button className="link-btn" onClick={()=>call('shell:open','https://cli.github.com/')}>Установить GitHub CLI</button>
+    <button className={'btn '+(account?'ghost':'primary')} onClick={()=>run('Подтверди вход в браузере',async()=>{setAccount(await api('login'));await load();})}>{account?'Сменить аккаунт':'Войти в GitHub'}</button>
+    {account&&<b className="tm-add">Подключён @{account}</b>}
   </div>;
   return <div className="page team">
     <div className="page-head"><h2><Icon name="layers" size={22}/> Команда</h2><span className="muted">NotYourSpace</span><div className="grow"/>
@@ -81,15 +83,22 @@ export default function Team({go,onCount}){
       <button className="btn ghost" onClick={refresh} disabled={!!busy||!!pending}><Icon name="refresh"/> Обновить</button>
     </div>
     {busy&&<div className="tm-status" role="status">{busy}… {progress?.text}</div>}
+    {device&&<div className="tm-status">
+      Вставь одноразовый код <b style={{userSelect:'text'}}>{device}</b> на странице GitHub. После подтверждения вернись в лаунчер.
+      <div className="tm-actions">
+        <button className="btn sm" onClick={()=>api('copy',device)}>Скопировать код GitHub</button>
+        <button className="btn sm" onClick={()=>call('shell:open','https://github.com/login/device')}>Открыть GitHub</button>
+      </div>
+    </div>}
     {error&&<p className="tm-error" role="alert">{error}</p>}
     <fieldset disabled={!!busy}>
     {pending?<Resolve key={pending.conflicts.map(c=>c.id).join()} pending={pending} cancel={()=>resolve(null)}
       apply={choices=>pending.mode==='sync'?sync(pending.play,choices):inspect(pending.mode,choices)}/>:
     !user?<Section title={settings.authorMode?'Вход автора':'Подключение к команде'} icon="friends">
-      <p>Установи GitHub CLI и перезапусти лаунчер. При входе одноразовый код GitHub скопируется в буфер.</p>
+      <p>Подтверди вход в GitHub в браузере. Одноразовый код для сайта скопируется автоматически.</p>
       {access}
       {!settings.authorMode&&<>
-        <p>Введи личный код разработчика от Кокка. Код друга или подписки сюда не подходит.</p>
+        <p>После входа вставь сюда личный код NYD от Кокка из Telegram.</p>
         <div className="tm-actions">
           <input className="input" type="password" autoComplete="off" placeholder="NYD-…" aria-label="Код разработчика" value={code} onChange={e=>setCode(e.target.value)}/>
           <button disabled={!code.trim()} className="btn primary" onClick={()=>run('Принимаю приглашения',async()=>{await api('join',code);setCode('');setTab('work');await load();refreshPack();})}>Присоединиться</button>

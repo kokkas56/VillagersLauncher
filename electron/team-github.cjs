@@ -18,19 +18,20 @@ function label(s){
   if(!n || n.length>40 || /[\u0000-\u001f]/.test(n)) throw Error('Имя от 1 до 40 символов');
   return n;
 }
-function cli(args, body) {
+function cli(args, body, onCode) {
   return new Promise((resolve,reject)=>{
     const binary=process.platform==='darwin'&&['/opt/homebrew/bin/gh','/usr/local/bin/gh'].find(p=>fs.existsSync(p));
-    const child=execFile(binary||'gh',args,{cwd:os.homedir(),windowsHide:true,timeout:600000,maxBuffer:16000000,
+    const child=execFile(binary||require('./gh-binary.cjs').binary(),args,{cwd:os.homedir(),windowsHide:true,timeout:600000,maxBuffer:16000000,
       env:{...process.env,GH_HOST:'github.com',GH_PROMPT_DISABLED:'1',GH_NO_UPDATE_NOTIFIER:'1'}},(err,out,stderr)=>{
       if(!err) return resolve(out.trim());
       const status=Number(stderr?.match(/HTTP (\d+)/)?.[1]);
-      const msg=err.code==='ENOENT'?'Установи GitHub CLI и перезапусти лаунчер.':
+      const msg=err.code==='ENOENT'?'GitHub CLI недоступен. Проверь установку лаунчера.':
         status===404?'Нет доступа к закрытому репозиторию. Проверь аккаунт и приглашение.':
         status===403?'GitHub отказал в доступе. Проверь права и лимит запросов.':
         'Ошибка GitHub CLI. Проверь вход в GitHub и соединение.';
       reject(Object.assign(Error(msg),{status}));
     });
+    if(onCode)require('./gh-binary.cjs').watchLogin(child.stderr,onCode);
     child.stdin.on('error',()=>{});
     child.stdin.end(body);
   });
@@ -272,6 +273,9 @@ function service(store,run=cli,request=api,early){
     return {repo:shared,tag,uid:r.author.id,hash:a.digest.slice(7),size:a.size};
   }
   return {access,members,issue,edit,inbox,upload,download,distribute,trial,
-    login:()=>run(['auth','login','--hostname','github.com','--git-protocol','https','--web','--clipboard','--skip-ssh-key'])};
+    login:async onCode=>{
+      await run(['auth','login','--hostname','github.com','--git-protocol','https','--web','--skip-ssh-key'],undefined,onCode);
+      return (await request('user')).login;
+    }};
 }
 module.exports={service,hash,verify,personal,shared};

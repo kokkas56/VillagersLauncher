@@ -45,6 +45,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if (!(Test-Path release/win-unpacked/resources/github-cli/LICENSE.txt) -or !(Test-Path release/win-unpacked/resources/github-cli/gh.exe)) { throw "Missing bundled GitHub CLI" }
           & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /reference:System.IO.Compression.dll /out:release\win-unpacked\resources\PortableUpdate.exe scripts\PortableUpdate.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item release/win-unpacked/portable.flag -ItemType File
@@ -70,7 +71,7 @@ jobs:
 
   launcher-mac:
     needs: launcher
-    if: github.ref == 'refs/heads/release' || startsWith(github.ref, 'refs/tags/v')
+    if: github.ref != 'refs/tags/v1.4.9' && (github.ref == 'refs/heads/release' || startsWith(github.ref, 'refs/tags/v'))
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
