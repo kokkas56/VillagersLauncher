@@ -1,0 +1,190 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('fs'),os=require('os'),path=require('path');
+const files=require('../electron/team-files.cjs'),github=require('../electron/team-github.cjs');
+const setup=require('../electron/team.cjs');
+const fixture=t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nys-test-'));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const root=path.join(dir,'source'),data=path.join(dir,'data');
+  function write(p,s){const abs=path.join(root,p);fs.mkdirSync(path.dirname(abs),{recursive:true});fs.writeFileSync(abs,s);}
+  write('mods/notyourspace-1.20.1-fixture.jar','empty fixture');
+  write('config/ftbquests/quest.snbt','before');
+  write('saves/world/level.dat','private');
+  write('config/iris.properties','private');
+  write('config/fancymenu/token.txt','private');
+  write('shaderpacks/personal.txt','private');
+  write('.villagers/state.json','private');
+  return {dir,root,data,write};
+};
+test('paths, forbidden files, identity, tampering and duplicates',t=>{
+  for(const p of ['../mods/x.jar','mods/../x.jar','config/server.properties','mods/test.cmd','mods/C:evil.jar','mods/CON.jar','saves/test','kubejs/.git/HEAD','config/fancymenu/password.txt','shaderpacks/selection.txt'])assert(!files.allowed(p),p);
+  const {root}=fixture(t),p='config/ftbquests/quest.snbt';
+  const f={path:p,old:null,sha:files.hash('before'),size:6};
+  const b=files.encode(root,81,'title','note',[f]);
+  assert.throws(()=>files.decode(b,82));
+  assert.throws(()=>files.decode(files.encode(root,81,'a','b',[f,f]),81));
+  b[b.length-1]^=1;
+  assert.throws(()=>files.decode(b,81));
+});
+test('personal issue, join, identity, name, usage, reissue and removal with simulated accounts',async()=>{
+  const secrets={},user={id:81,login:'alice',type:'User'},owner={id:19,login:'kokkas56'};
+  let me=owner;
+  const shared={private:true,full_name:github.shared,permissions:{push:true}};
+  const repo=github.personal(user.id),ops=[],activity=[];
+  let r;
+  const store={get:()=>({authorMode:me===owner}),setSecret:(k,v)=>secrets[k]=v,getSecret:k=>secrets[k]};
+  let version=1;
+  const keys=[null,Buffer.alloc(32,1),Buffer.alloc(32,2)];
+  const cache=Object.keys(require.cache);
+  for(const name of ['store','net']){
+    const file=require.resolve('../electron/'+name+'.cjs');
+    require.cache[file]={exports:store};
+  }
+  const {encrypt,decrypt}=require('../electron/early.cjs');
+  for(const f of Object.keys(require.cache))if(!cache.includes(f))delete require.cache[f];
+  const early={encrypt,decrypt,keys:async()=>{},releases:async()=>[{version,tag:'early-'+version}],keyFor:async()=>keys[version],
+    redeem:async code=>{assert.equal(code,'VKV-'+version+'-'+keys[version].toString('base64url'));(secrets.earlyCodes??=[]).push(code);}};
+  const gh=github.service(store,async args=>{
+    if(args[1]==='list')return JSON.stringify([{name:repo.split('/')[1],description:r.description,isPrivate:true}]);
+    assert(args.includes('--private'));
+    r={...shared,full_name:repo,description:args.at(-1)};
+  },async(url,method='GET',body)=>{
+    ops.push([url,method]);
+    if(url==='user')return me;
+    if(url==='users/alice'||url==='user/81')return user;
+    if(url==='repos/'+github.shared)return shared;
+    if(url==='repos/'+repo){
+      if(!r)throw Object.assign(Error(),{status:404});
+      if(method==='PATCH')Object.assign(r,body);
+      return r;
+    }
+    if(url.includes('invitations'))return [];
+    if(url.includes('issues')){
+      if(method==='POST')activity.push({...body,user,number:4,updated_at:new Date().toISOString()});
+      return activity;
+    }
+    if(url.includes('/collaborators/')||url.endsWith('actions/permissions'))return;
+    throw Error(url);
+  },early);
+  const first=await gh.issue({name:'Дизайнер',login:'alice'});
+  assert.equal(ops.filter(([u,m])=>u.includes('/collaborators/')&&m==='PUT').length,2);
+  assert(!r.description.includes(first.code));
+  me=user;
+  await assert.rejects(gh.access('VKF-bad',true));
+  await assert.rejects(gh.access('NYD-81-'+'F'.repeat(64),true));
+  assert(!secrets.earlyCodes);
+  assert.equal((await gh.access(first.code,true)).name,'Дизайнер');
+  assert.equal(secrets.earlyCodes.length,1);
+  assert(!r.description.includes(keys[1].toString('base64url')));
+  await assert.rejects(gh.issue({name:'admin',login:'alice'}));
+  me=owner;
+  await gh.edit({id:81,name:'Алиса'});
+  version=2;
+  assert.equal(await gh.distribute(2),1);
+  me=user;
+  assert.equal((await gh.access()).v,2);
+  await gh.access();
+  assert.equal(secrets.earlyCodes.length,2);
+  me=owner;
+  const [member]=await gh.members();
+  assert.equal(member.by,'alice');assert.equal(member.name,'Алиса');
+  const second=await gh.issue({name:'Алиса',login:'alice'});
+  assert.notEqual(first.code,second.code);
+  assert.throws(()=>github.verify(r,user,first.code));
+  assert.throws(()=>github.verify(r,owner,second.code));
+  await gh.edit({id:81,revoke:true});
+  assert.equal(await gh.distribute(),0);
+  assert(!JSON.parse(r.description).grant);
+  assert.throws(()=>github.verify(r,user,second.code));
+  assert.equal(ops.filter(([u,m])=>u.includes('/collaborators/')&&m==='DELETE').length,2);
+});
+test('separate edits, author review, conflicts, backup, approved merge and no public publish',async t=>{
+  const {root,data,write}=fixture(t);
+  const handlers={},rows=[],assets={},me={id:81,login:'alice',owner:false};
+  const remote={access:async()=>({...me}),inbox:async()=>rows,upload:async(u,team,title,summary,file,tag)=>{
+    const b=fs.readFileSync(file),hash=files.hash(b);
+    rows.push({uid:u.id,by:u.login,tag,hash,title,summary,size:b.length,team});
+    assets[hash]=b;
+  },download:async r=>assets[r.hash]};
+  const store={profiles:{current:'forge'},DATA_DIR:data,get:()=>({sky:true,gameDir:root,authorMode:me.owner,authorSourceDir:root}),getSecret:()=>true};
+  setup({handle:(k,v)=>handlers[k]=v,store,pack:{checkToken:async()=>true},lock(){},unlock(){},window:()=>null,dialog:{showMessageBox:async()=>({response:0})},remote});
+  const call=(k,d)=>handlers['team:'+k](d);
+  const work=await call('create');
+  const quest='config/ftbquests/quest.snbt';
+  assert(!fs.existsSync(path.join(work,'saves')));assert(!fs.existsSync(path.join(work,'config/iris.properties')));
+  assert(!fs.existsSync(path.join(work,'shaderpacks/personal.txt')));
+  fs.writeFileSync(path.join(work,quest),'after');
+  const a=await call('scan');assert.equal(a.length,1);
+  await call('send',{title:'Квесты',team:false,files:a});
+  fs.writeFileSync(path.join(work,'mods/new.jar'),'fixture');
+  await call('send',{title:'Мод',team:true,files:await call('scan')});
+  assert.equal(rows[0].team,false);assert.equal(rows[1].team,true);
+  assert.deepEqual(await call('scan'),[]);
+  const ids=rows.map(r=>r.hash);
+  await assert.rejects(call('inspect',{ids,mode:'merge'}),/автор/);
+  me.id=19;me.owner=true;
+  const authorWork=await call('create');
+  await call('inspect',{ids,mode:'test'});
+  assert.equal(fs.readFileSync(path.join(authorWork,quest),'utf8'),'after');
+  assert.equal(fs.readFileSync(path.join(root,quest),'utf8'),'before');
+  await assert.rejects(call('inspect',{ids,mode:'merge'}),/Codex/);
+  const {review}=await call('inspect',{ids,mode:'review'});
+  const {key}=files.read(path.join(review,'request.json'));
+  files.save(path.join(review,'decision.json'),{approved:true,key,summary:'test'});
+  await assert.rejects(call('inspect',{ids:ids.slice(0,1),mode:'merge'}),/Codex/);
+  write(quest,'conflict');
+  await assert.rejects(call('inspect',{ids,mode:'merge'}),/Конфликт/);
+  assert(!fs.existsSync(path.join(root,'mods/new.jar')));
+  write(quest,'before');
+  const r=await call('inspect',{ids:ids.reverse(),mode:'merge'});
+  assert.equal(fs.readFileSync(path.join(r.backup,'original',quest),'utf8'),'before');
+  assert.equal(fs.readFileSync(path.join(root,quest),'utf8'),'after');
+  assert((await call('list')).rows.every(r=>r.status==='merged'));
+});
+test('same-file conflicts and rollback',t=>{
+  const {root,dir}=fixture(t);
+  const a={path:'mods/x.jar',old:null,sha:files.hash('one'),bytes:Buffer.from('one')};
+  const b={...a,sha:files.hash('two'),bytes:Buffer.from('two')};
+  assert.throws(()=>files.plan(root,[{files:[a,b]}]),/Конфликт/);
+  assert.throws(()=>files.apply(root,path.join(dir,'backup'),[a,b]));
+  assert(!fs.existsSync(path.join(root,a.path)));
+});
+test('update preserves pending and sent work, asks on overlaps and rebases chosen text',async t=>{
+  const {root,data,write}=fixture(t),w=files.workspace(data,99);
+  await w.create(root,1);
+  const quest='config/ftbquests/quest.snbt',local=path.join(w.work,quest);
+  fs.writeFileSync(local,'unpublished');
+  w.mark(await w.changes());
+  fs.writeFileSync(path.join(w.work,'mods/local.jar'),'pending');
+  write('mods/new.jar','upstream');
+  await w.update(root,2);
+  assert.equal(fs.readFileSync(local,'utf8'),'unpublished');
+  assert.equal(fs.readFileSync(path.join(w.work,'mods/new.jar'),'utf8'),'upstream');
+  assert.deepEqual((await w.changes()).map(x=>x.path),['mods/local.jar']);
+  write(quest,'official');
+  const {conflicts:[c]}=await w.update(root,3);
+  assert.equal(w.version(),2);
+  assert.equal(c.variants[0].text,'unpublished');
+  assert.equal(c.variants[1].text,'official');
+  await w.update(root,3,{[c.id]:{text:'combined'}});
+  assert.equal(w.version(),3);
+  assert.equal(fs.readFileSync(local,'utf8'),'combined');
+  assert.equal((await w.changes()).find(f=>f.path===quest).old,files.hash('official'));
+});
+test('choose text from two authors, invalidate edits after disk changes, select one binary',t=>{
+  const {root,write}=fixture(t);
+  const make=(path,text,old=null)=>({path,old,bytes:Buffer.from(text),size:text.length,sha:files.hash(text)});
+  const p='config/ftbquests/quest.snbt',jar='mods/mod.jar';
+  const items=['alice','bob'].map(by=>({by,title:by,hash:files.hash(by),files:[make(p,by,files.hash('before')),make(jar,by)]}));
+  const [a,b]=files.plan(root,items,{}).conflicts;
+  assert(a.canEdit&&!b.canEdit);
+  const choices={[a.id]:{text:'alice+bob'},[b.id]:{index:2}};
+  const result=files.plan(root,items,choices);
+  assert(!result.conflicts.length);
+  assert.equal(result.changes[0].bytes.toString(),'alice+bob');
+  assert.equal(result.changes[1].bytes.toString(),'bob');
+  assert.notEqual(result.key,files.plan(root,items,{...choices,[a.id]:{index:1}}).key);
+  write(p,'changed');
+  assert.equal(files.plan(root,items,choices).conflicts.length,1);
+});

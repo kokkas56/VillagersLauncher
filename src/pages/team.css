@@ -1,0 +1,28 @@
+.team fieldset{margin:0;padding:0;border:0;min-width:0}
+.team .tm-actions,.team .tm-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.team .tm-actions{margin-top:14px}
+.team .tm-tabs{margin:0 0 16px}
+.team .tm-row{padding:14px 0;border-top:1px solid var(--line)}
+.team .tm-row .grow{min-width:180px;flex:1 1 190px;overflow-wrap:anywhere}
+.team .tm-actions .input{flex:1 1 180px;width:auto;min-width:0}
+.team .card>textarea{margin-top:10px}
+.team p,.team small{color:var(--muted);line-height:1.55}
+.team small,.team .tm-path{display:block;overflow-wrap:anywhere}
+.team .tm-status,.team .tm-error{background:#07162bd9;border:1px solid #45d6f46b;border-radius:12px;padding:12px 16px;margin-bottom:12px}
+.team .tm-error,.team .tm-delete{color:#ffb5a7;overflow-wrap:anywhere}
+.team .tm-status,.team .tm-add{color:var(--emerald-2)}
+.team .tm-files,.team .team-files{max-height:270px;overflow:auto;margin:12px 0;background:#02112690;padding:8px;border-radius:10px}
+.team .team-files label{display:flex;gap:10px;padding:6px;align-items:center}
+.team .team-files span{flex:1;overflow-wrap:anywhere}
+.team .tm-choice,.team .team-files label:has(input){cursor:pointer}
+.team .tm-choice:has(:checked),.team .team-files label:has(:checked){background:#5fcfff12}
+.team input[type=checkbox]{accent-color:#66e8cd;width:16px;height:16px}
+.team .tm-note{white-space:pre-line;font-size:13px;margin-top:5px}
+.team .tm-row .input{width:160px}
+.team .tm-compare{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.team .tm-compare label{overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:space-between}
+.team .tm-compare textarea{margin-top:8px;min-height:180px;resize:vertical;font:13px/1.5 monospace;white-space:pre}
+.team .tm-hunks{max-height:300px;overflow:auto;background:#02112690;border-radius:12px}
+.team .tm-hunks>div{border-bottom:1px solid var(--line);padding:12px}
+.team .tm-hunks pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0;padding:4px 10px;background:#48dfb610}
+.team .tm-hunks pre.tm-delete{background:#ff705418}

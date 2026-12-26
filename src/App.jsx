@@ -21,6 +21,7 @@ import Gallery from './pages/Gallery.jsx';
 import Servers from './pages/Servers.jsx';
 import Settings from './pages/Settings.jsx';
 import Author from './pages/Author.jsx';
+import Team from './pages/Team.jsx';
 import Studio from './pages/Studio.jsx';
 import Accounts from './pages/Accounts.jsx';
 import Donate from './pages/Donate.jsx';
@@ -171,9 +172,24 @@ export default function App() {
   }, [account, editor, skinTick]);
 
   const [picker,setPicker]=useState(false);
+  const [teamCount,setTeamCount]=useState(0);
+  const hasTeam=settings?.sky&&!settings?.local;
+  useEffect(()=>{
+    if(!hasTeam){setTeamCount(0);return;}
+    let active=true;
+    const poll=()=>call('team:list').then(u=>{
+      if(active)setTeamCount(u?.rows.filter(r=>!r.status).length||0);
+    }).catch(()=>{});
+    const start=setTimeout(poll,12000);
+    const timer=setInterval(poll,10*60000);
+    return ()=>{active=false;clearTimeout(start);clearInterval(timer);};
+  },[hasTeam,settings?.authorMode]);
   if (!settings) return <div className="boot"><div className="boot-logo">SpaceLauncher</div></div>;
 
-  const nav = settings.authorMode ? [...NAV.slice(0, -1), { id: 'author', icon: 'crown', label: 'Автор' }, { id: 'studio', icon: 'film', label: 'Студия' }, NAV[NAV.length - 1]] : NAV;
+  const nav = [...NAV.slice(0,-1),
+    ...(hasTeam?[{id:'team',icon:'layers',label:'Команда'}]:[]),
+    ...(settings.authorMode?[{id:'author',icon:'crown',label:'Автор'},{id:'studio',icon:'film',label:'Студия'}]:[]),
+    NAV[NAV.length-1]];
   const go = (p) => { setPage(p); };
   const openEditor = (initial) => setEditor(initial || {});
 
@@ -204,6 +220,7 @@ export default function App() {
                   <Icon name={n.icon} size={18} />
                   <span>{t(n.label)}</span>
                   {n.id === 'friends' && friendsCount > 0 && <span className="nav-count">{friendsCount}</span>}
+                  {n.id === 'team' && teamCount > 0 && <span className="nav-count">{teamCount}</span>}
                 </button>
               ))}
             </nav>
@@ -234,6 +251,7 @@ export default function App() {
             {page === 'network' && <Network {...pageProps} />}
             {page === 'friends' && <Friends {...pageProps} />}
             {page === 'settings' && <Settings {...pageProps} />}
+            {page === 'team' && (hasTeam ? <Team go={go} onCount={setTeamCount}/> : <Home {...pageProps}/>)}
             {page === 'author' && <Author key={settings.profileId} {...pageProps} />}
             {page === 'studio' && settings.authorMode && <Studio {...pageProps} />}
           </main>

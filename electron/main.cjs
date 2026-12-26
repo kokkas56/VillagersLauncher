@@ -264,6 +264,9 @@ handle('pack:info', async () => {
   const s = store.get();
   if(s.local)return {state:{},latest:null,dir:dirStatus(),local:true};
   const state = pack.readState(s.gameDir);
+  if(s.sky&&!s.authorMode&&store.getSecret('team-access')){
+    try{await teamRemote.access();}catch{} // Ordinary player access remains independent.
+  }
   let latest = null;
   let error = null;
   try { latest = await pack.chosenManifest(); } catch (e) { error = e.message; }
@@ -318,7 +321,14 @@ handle('pack:publish', async (data) => {
   if (busy) throw new Error(busyWhat === 'play' ? 'Игра запускается — подожди' : 'Лаунчер уже чем-то занят');
   if (game) throw new Error('Сначала закрой игру: пока она открыта, файлы сборки заняты');
   setBusy('publish');
-  try { return await pack.publish(data, progress); } finally { setBusy(null); progress(null); }
+  try {
+    const result=await pack.publish(data, progress);
+    if(s.sky&&result.version){
+      try{result.teamCount=await teamRemote.distribute(result.version);}
+      catch(e){result.newsWarn='Сборка выпущена. Повтори отправку в «Команда → Участники». '+e.message;}
+    }
+    return result;
+  } finally { setBusy(null); progress(null); }
 });
 handle('pack:news', () => pack.authorNews());
 handle('pack:setNews', (d) => pack.setNews(d));
@@ -930,6 +940,13 @@ handle('game:moveDir', async (parent) => {
 });
 
 // ---------------- запуск игры ----------------
+const teamRemote=require('./team-github.cjs').service(store,undefined,undefined,early);
+require('./team.cjs')({
+  handle,store,pack,shell,dialog,remote:teamRemote,window:()=>win,early,progress,
+  lock:()=>{dirBusyCheck();setBusy('team');},unlock:()=>setBusy(null),
+  copy:text=>require('electron').clipboard.writeText(text),
+  play:dir=>{dirBusyCheck();return playGame({},dir);}
+});
 handle('game:status', () => ({ running: !!game, busy, what: busyWhat }));
 
 async function prepareGame({ verify = false, update = false, noUpdate = false } = {}) {
@@ -998,7 +1015,7 @@ handle('game:verify', async () => {
   } finally { setBusy(null); progress(null); }
 });
 
-async function playGame(opts = {}) {
+async function playGame(opts = {}, teamDir = null) {
   if (game) throw new Error('Игра уже запущена');
   if (busy) throw new Error(busyWhat === 'publish' ? 'Идёт заливка сборки — играть можно будет, когда она закончится' : 'Лаунчер ещё занят');
   setBusy('play');
@@ -1008,7 +1025,9 @@ async function playGame(opts = {}) {
     if (!store.get().earlyFix56) store.set({ earlyFix56: true, earlyWindowOff: false, splashCrashed: false });
     const s = store.get();
     const account = await auth.prepare(s.selectedAccount);
-    const { installed, gameDir } = await prepareGame({ update: !!opts.update, noUpdate: !!opts.noUpdate });
+    const { installed, gameDir } = teamDir
+      ? { gameDir:teamDir, installed:await mc.installAll({mcVersion:'1.20.1',neoVersion:'47.4.10'},progress,{verify:false}) }
+      : await prepareGame({ update: !!opts.update, noUpdate: !!opts.noUpdate });
     if (account.type === 'ely') {
       progress({ stage: 'auth', text: 'Подключаю Ely.by', indeterminate: true });
       await mc.ensureAuthlibInjector();
@@ -1085,21 +1104,21 @@ async function playGame(opts = {}) {
       const crashTxt = (broken.crashText || []).join('\n');
       const missingClass = /(NoClassDefFoundError|ClassNotFoundException)[^\n]*?(it[./]unimi|com[./]google|com[./]mojang|org[./]lwjgl|io[./]netty|org[./]apache|net[./]minecraft|joptsimple|org[./]joml|com[./]ibm|oshi)/.test(crashTxt)
         || /Pre-bootstrap|Initializing bootstrap/.test(crashTxt);
-      if (code !== 0 && code !== null && missingClass && !broken.started) {
+      if (!teamDir && code !== 0 && code !== null && missingClass && !broken.started) {
         store.set({ repairPending: { neo: true, verify: true, at: Date.now() } });
         send('toast', { kind: 'warn', text: 'Игра не запустилась: повреждены файлы Minecraft/NeoForge. Нажми «Играть» ещё раз — лаунчер перепроверит и перекачает их.' });
       }
-      if (code !== 0 && code !== null && broken.splash && !broken.started && !missingClass && played < 5 * 60e3 && !s2.earlyWindowOff) {
+      if (!teamDir && code !== 0 && code !== null && broken.splash && !broken.started && !missingClass && played < 5 * 60e3 && !s2.earlyWindowOff) {
         store.set({ splashCrashed: true, earlyWindowOff: true });
         send('toast', { kind: 'warn', text: 'Игра упала при создании окна. Экран загрузки NeoForge отключён — нажми «Играть» ещё раз.' });
       }
       // упала, не открыв окно, в полноэкранном режиме — дальше запускаем в окне (F11 в игре), пока игрок снова не включит полный экран
-      if (code !== 0 && code !== null && s2.fullscreen && !broken.started && !missingClass && played < 5 * 60e3 && !s2.fullscreenCrashed) {
+      if (!teamDir && code !== 0 && code !== null && s2.fullscreen && !broken.started && !missingClass && played < 5 * 60e3 && !s2.fullscreenCrashed) {
         store.set({ fullscreenCrashed: true });
         send('toast', { kind: 'warn', text: 'Игра упала при создании окна. Следующий запуск — в окне (полный экран в игре — F11). Нажми «Играть» ещё раз.' });
       }
       // повреждённая установка: битые jar удаляем (скачаются заново с полной проверкой), NeoForge переустановим при следующем запуске
-      if (broken.neo || broken.jars.size) {
+      if (!teamDir && (broken.neo || broken.jars.size)) {
         const fixed = [];
         if (!pack.isAuthorHome(gameDir)) {
           for (const j of broken.jars) {

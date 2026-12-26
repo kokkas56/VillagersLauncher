@@ -299,7 +299,8 @@ export default function Author() {
         return;
       }
       if (r.newsWarn) toast(r.newsWarn, 'warn', 10000);
-      toast(`${t('Сборка')} #${r.version} ${t('залита!')} ${t('Загружено файлов')}: ${r.uploaded}, ${t('с Modrinth')}: ${r.fromModrinth}` + (r.healed ? ` · ${t('восстановлено пропавших')}: ${r.healed}` : ''), 'ok', 9000);
+      toast(settings.sky ? r.message+(r.teamCount?' · Участников получили доступ — '+r.teamCount:'') :
+        `${t('Сборка')} #${r.version} ${t('залита!')} ${t('Загружено файлов')}: ${r.uploaded}, ${t('с Modrinth')}: ${r.fromModrinth}` + (r.healed ? ` · ${t('восстановлено пропавших')}: ${r.healed}` : ''), 'ok', 9000);
       setTitle(''); setText('');
       await scan();
       loadReleases();

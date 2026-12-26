@@ -3,7 +3,6 @@ const path = require('path');
 const crypto = require('crypto');
 const {promisify} = require('util');
 const execFile = promisify(require('child_process').execFile);
-const net = require('./net.cjs');
 
 const re = 'ComplementaryReimagined_r5.7.1';
 const un = 'ComplementaryUnbound_r5.7.1';
@@ -34,6 +33,7 @@ function patched(file, ops) {
 }
 
 async function install(game, javaPath, progress) {
+  const net = require('./net.cjs');
   const dest = path.join(game,'shaderpacks');
   const missing = packs.filter(name => !fs.existsSync(path.join(dest,name)));
   if (!missing.length) return;
