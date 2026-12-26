@@ -9,7 +9,7 @@ const env=t=>{
   const write=(file,b)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,b);};
   return {dir,write};
 };
-test('only five additional configs are tracked, custom settings survive upgrades',async t=>{
+test('eight managed configs are tracked, custom settings survive upgrades',async t=>{
   const {dir,write}=env(t);
   const settings={sky:true,minecraftVersion:'1.20.1',strictDirs:['mods']};
   const mock=(name,exports)=>{const file=require.resolve('../electron/'+name+'.cjs');require.cache[file]={exports};};
@@ -17,7 +17,7 @@ test('only five additional configs are tracked, custom settings survive upgrades
   mock('early',{});
   mock('net',{sha1File:async f=>sha(fs.readFileSync(f))});
   const pack=require('../electron/pack.cjs'),sky=require('../electron/sky.cjs');
-  const entries=['betterdays-common.toml','c2me.toml','everycomp-hazardous.toml','vanillabackport-client.toml','pickupnotifier/pickupnotifier-client.toml'].map(n=>'config/'+n);
+  const entries=['grapestorcheslogic-common.toml','kokkhud-client.toml','sawmill-common.toml','betterdays-common.toml','c2me.toml','everycomp-hazardous.toml','vanillabackport-client.toml','pickupnotifier/pickupnotifier-client.toml'].map(n=>'config/'+n);
   const local='[general]\ninclude_items = true\nscale = 7\n',incoming='[general]\ninclude_items = false\nscale = 4\n';
   const player=path.join(dir,entries.at(-1)),personal='config/iris.properties';
   for(const name of entries){assert(files.allowed(name));write(path.join(dir,name),local);}
@@ -44,7 +44,7 @@ test('only five additional configs are tracked, custom settings survive upgrades
   write(player,local);
   await pack.sync(manifest,dir,()=>{});
   assert.equal(fs.readFileSync(player,'utf8'),local);
-  assert.equal(configs.merge(entries[2],'[wood]\nblacklist = []','[wood]\nblacklist = ["a"]'),'[wood]\nblacklist = ["a"]');
+  assert.equal(configs.merge('config/everycomp-hazardous.toml','[wood]\nblacklist = []','[wood]\nblacklist = ["a"]'),'[wood]\nblacklist = ["a"]');
 });
 test('preview has no old saves, keeps ordinary developer edits and never reinstalls over trial edits',async t=>{
   const {dir,write}=env(t);
@@ -74,4 +74,13 @@ test('preview has no old saves, keeps ordinary developer edits and never reinsta
   write(path.join(w.work,added),'my change');
   await trial.install(opts);
   assert.equal((await w.changes())[0].sha,files.hash('my change'));
+});
+
+test('three new game settings preserve personal keys even after another update',()=>{
+  for(const [file,key,value] of [['grapestorcheslogic-common','torch_lifetime_min','360'],['sawmill-common','sort_recipes','true'],['kokkhud-client','enableColdSlowdown','false']]){
+    const name='config/'+file+'.toml',local='[test]\nscale = 8\n',next='[test]\n'+key+' = '+value+'\nscale = 4\n';
+    const result=configs.merge(name,local,next);
+    assert.equal(result,next.replace('scale = 4','scale = 8'));
+    assert.equal(configs.merge(name,result,next,result),result);
+  }
 });
