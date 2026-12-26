@@ -3,6 +3,7 @@ const fs=require('fs'), path=require('path'), crypto=require('crypto');
 const {repo,dirs}=require('./profiles.cjs');
 const early=require('./early.cjs'), net=require('./net.cjs');
 const shaders=require('./shaders.cjs');
+const {managed}=require('./managed-configs.cjs');
 const archive='kokkas56/NotYourSpace-pack';
 function check(f) {
   const parts=f.path.split('/');
@@ -29,7 +30,7 @@ function source(root) {
       if(de.isDirectory()){walk(r);continue}
       if(!de.isFile() || /(?:\.disabled|\.bak|\.log|\.part|\.key|\.pem|\.old|\.tmp|\.exe|\.cmd|\.ps1|\.bat|\.txt~)$/i.test(r)) continue;
       if(/^mods\//.test(r) && !/^mods\/[^/]+\.jar$/i.test(r)) continue;
-      if(/^config\//.test(r) && !/^config\/(?:fancymenu|ftbquests|openloader|paxi)\//i.test(r)){
+      if(/^config\//.test(r) && !managed(r) && !/^config\/(?:fancymenu|ftbquests|openloader|paxi)\//i.test(r)){
         // Личные настройки из рабочей игры никогда не экспортируются.
         continue;
       }
@@ -44,6 +45,7 @@ function source(root) {
     for(const name of defaults){
       const f={path:name,seed:true};check(f);
       if(!name.startsWith('config/') || out.some(o=>o.path===name)) continue;
+      if(managed(name))throw Error('В папке автора отсутствует обязательная настройка '+name);
       const abs=path.join(root,'.villagers','preset',name);
       if(!fs.existsSync(abs)) throw new Error('Отсутствует начальная настройка '+name);
       out.push({...f,abs});

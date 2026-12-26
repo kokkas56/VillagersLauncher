@@ -7,6 +7,7 @@ const early = require('./early.cjs');
 
 const SCHEMA = 1;
 const sky = require('./sky.cjs');
+const configs = require('./managed-configs.cjs');
 
 // ---------- маски игнора (как в .gitignore, упрощённо) ----------
 function globToRe(glob) {
@@ -302,7 +303,9 @@ async function sync(manifest, gameDir, progress, { verify = false } = {}) {
   const st = readState(gameDir);
   const cache = hashCache(gameDir);
   if(manifest.minecraft!==s.minecraftVersion) throw Error('Сборка другого профиля');
-  const stage=s.sky ? await sky.stage(manifest,gameDir,progress,verify) : null;
+  const managedOriginals={};
+  const unchangedConfig=f=>s.sky&&!f.seed&&configs.managed(f.path)&&st.files[f.path]===f.sha1&&fs.existsSync(path.join(gameDir,f.path))&&!verify;
+  const stage=s.sky ? await sky.stage({...manifest,files:manifest.files.filter(f=>!unchangedConfig(f))},gameDir,progress,verify) : null;
   const strict = new Set(s.sky ? ['mods'] : manifest.strictDirs || s.strictDirs);
   const disabled = new Set(s.disabledOptional || []);
   const backupRoot = path.join(gameDir, '.villagers', 'backup', new Date().toISOString().replace(/[:.]/g, '-'));
@@ -332,6 +335,30 @@ async function sync(manifest, gameDir, progress, { verify = false } = {}) {
       continue;
     }
     newFiles[f.path] = f.sha1;
+    if(s.sky&&configs.managed(f.path)){
+      if(unchangedConfig(f)){
+        managedOriginals[f.path]=st.managedOriginals?.[f.path];
+        continue;
+      }
+      const staged=path.join(stage,f.path);
+      const src=fs.existsSync(target)&&await cache.sha1(target,true)===f.sha1?target:staged;
+      const incoming=fs.readFileSync(src,'utf8');
+      if(require('crypto').createHash('sha1').update(incoming).digest('hex')!==f.sha1)
+        throw Error('Настройка повреждена: '+f.path);
+      managedOriginals[f.path]=incoming;
+      if(fs.existsSync(target)){
+        const local=fs.readFileSync(target,'utf8');
+        const merged=configs.merge(f.path,local,incoming,st.managedOriginals?.[f.path]);
+        if(merged===local)continue;
+        const dst=path.join(backupRoot,f.path);
+        fs.mkdirSync(path.dirname(dst),{recursive:true});
+        fs.copyFileSync(target,dst,fs.constants.COPYFILE_EXCL);
+        const tmp=target+'.update-'+require('crypto').randomUUID();
+        fs.writeFileSync(tmp,merged,{flag:'wx'});
+        fs.renameSync(tmp,target);
+        continue;
+      }
+    }
     if (!fs.existsSync(target)) { toGet.push({ ...f, file: target }); continue; }
     const cur = await cache.sha1(target, verify);
     if (cur === f.sha1) continue;
@@ -383,7 +410,7 @@ async function sync(manifest, gameDir, progress, { verify = false } = {}) {
     });
   }
   try { fixOwnShaders(gameDir, newFiles, backup); } catch (e) { console.error('shaders fix', e); }
-  writeState(gameDir, { version: manifest.version, tag: manifest.tag, date: manifest.date, files: newFiles, seeds: Object.keys(seeds) });
+  writeState(gameDir, { version: manifest.version, tag: manifest.tag, date: manifest.date, files: newFiles, seeds: Object.keys(seeds),managedOriginals });
   return { downloaded: toGet.length, removed };
 }
 

@@ -2,6 +2,7 @@ const fs=require('fs'), path=require('path'), crypto=require('crypto');
 const {hash}=require('./team-github.cjs');
 const {dirs,separate}=require('./profiles.cjs');
 const {packs}=require('./shaders.cjs');
+const {managed}=require('./managed-configs.cjs');
 const MAX=256*1024*1024;
 const ensure=(ok,msg)=>{if(!ok)throw Error(msg);};
 const read=(f,fallback)=>fs.existsSync(f)?JSON.parse(fs.readFileSync(f,'utf8')):fallback;
@@ -14,9 +15,11 @@ function allowed(rel){
   if(typeof rel!=='string'||rel.length>300)return false;
   const [dir,name,...rest]=rel.split('/');
   if(!dirs.includes(dir)||!name||rel.split('/').some(s=>!s||s.startsWith('.')||/[. ]$|[\\:"<>|?*\x00-\x1f]|^(?:con|nul|prn|aux|com\d|lpt\d)(?:\.|$)/i.test(s)))return false;
+  // The actual Tetra add-on contains "secrets" in its published name.
+  if(rel==='mods/FenixRPG - tetra secrets_of_forging_revelations-1.3.4-1.20.1-b.jar')return true;
   if(/(?:token|secret|password|credential|private[-_]?key)|\.(?:exe|bat|cmd|ps1|dll|so|dylib|lnk|vbs|pem|key|log|bak|disabled|tmp|part|old|class|url|com|msi|sh)$/i.test(rel))return false;
   if(dir==='mods')return rest.length===0&&/\.jar$/i.test(name);
-  if(dir==='config'&&!['fancymenu','ftbquests','openloader','paxi'].includes(name.toLowerCase()))return false;
+  if(dir==='config'&&!managed(rel)&&!['fancymenu','ftbquests','openloader','paxi'].includes(name.toLowerCase()))return false;
   if(dir==='shaderpacks'&&(packs.includes(name)||/EuphoriaPatches|^Complementary/i.test(name)||(!rest.length&&!/\.zip$/i.test(name))))return false;
   return !/\.jar$/i.test(rel);
 }
@@ -180,6 +183,13 @@ function workspace(data,uid){
   const work=path.join(dir,'game'),base=path.join(dir,'base.json'),history=path.join(dir,'history.json');
   const upstream=path.join(dir,'upstream.json');
   const exists=()=>fs.existsSync(base)&&fs.existsSync(path.join(work,'mods'));
+  async function adopt(root,version){
+    if(fs.existsSync(work))throw Error('Рабочая папка уже существует');
+    const snapshot=await scan(root);
+    save(base,snapshot);
+    save(upstream,{version,snapshot});
+    fs.renameSync(root,work);
+  }
   async function create(source,version=0){
     separate(source,source===path.join(dir,'official')?work:dir);
     ensure(fs.existsSync(path.join(source,'mods'))&&fs.readdirSync(path.join(source,'mods')).some(n=>/^notyourspace-1\.20\.1.*\.jar$/i.test(n)),'Сначала установи и запусти NotYourSpace');
@@ -222,7 +232,7 @@ function workspace(data,uid){
     for(const id of hashes)h[id]=status;
     save(history,h);
   }
-  return {dir,work,base,exists,create,changes,mark,record,history:()=>read(history,{}),update,
+  return {dir,work,base,exists,create,adopt,changes,mark,record,history:()=>read(history,{}),update,
     version:()=>read(upstream,{}).version||0,mirror:path.join(dir,'official')};
 }
 module.exports={hash,allowed,target,read,save,workspace,diff,summary,encode,decode,plan,apply,MAX};

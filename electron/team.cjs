@@ -19,7 +19,11 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     await pack.checkToken(token);
     settings();
   }
-  const workspace=me=>files.workspace(store.DATA_DIR,me.id);
+  const trialKey=me=>'team-preview-'+me.id;
+  const workspace=(me,trial=store.getSecret(trialKey(me))==='test-5')=>{
+    const w=files.workspace(store.DATA_DIR,trial?me.id+'-test-5':me.id);
+    return {...w,trial};
+  };
   function source(me){
     const s=settings();
     return me.owner?s.authorSourceDir:s.gameDir;
@@ -83,7 +87,21 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     try{rows=(await remote.inbox(me)).map(r=>({...r,status:history[r.hash]||''}));}
     catch(e){warning='Не удалось получить предложения. '+e.message;}
     settings();
-    return {name:me.name,login:me.login,repo:me.repo,owner:me.owner,work:w.work,exists:w.exists(),rows,warning,latest:me.v,version:w.version()};
+    return {name:me.name,login:me.login,repo:me.repo,owner:me.owner,work:w.work,exists:w.exists(),rows,warning,latest:me.v,version:w.version(),trial:w.trial};
+  });
+  secure('trial',async({me,root,check},enable)=>{
+    if(enable===true){
+      const w=workspace(me,true);
+      if(!w.exists()){
+        await ask('Установить командный тест №5?', 'Отдельная папка, около 2 ГБ. Без Diagonal Walls и Fences, Steam ’n’ Rails и Arts & Crafts с Compat. Не переноси старые миры — из них могут исчезнуть блоки. Папка №4 и твои правки сохранятся.','Установить');
+        try{
+          await require('./team-trial.cjs').install({w,remote,early,progress,check,sources:[workspace(me,false).mirror,root]});
+        }finally{progress(null);}
+      }
+    }
+    check();
+    store.setSecret(trialKey(me),enable===true?'test-5':null);
+    return true;
   });
   async function official(me,w){
     if(!me.v)throw Error('Попроси автора отправить актуальный выпуск команде');
@@ -95,6 +113,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     return w.mirror;
   }
   secure('create',async({me,w,root,check})=>{
+    if(w.trial)throw Error('Сначала вернись к основной копии');
     if(w.exists())await ask('Начать заново?', 'Сохраним прежнюю копию рядом с новой в '+w.dir,'Создать копию');
     const source=me.owner||!early?root:await official(me,w);
     check();
@@ -102,7 +121,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     return w.work;
   });
   secure('sync',async({me,w,check},choices)=>{
-    if(me.owner||w.version()===me.v)return {count:0};
+    if(w.trial||me.owner||w.version()===me.v)return {count:0};
     const source=await official(me,w);
     check();
     return w.update(source,me.v,choices);
@@ -131,7 +150,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     const file=path.join(tmp,'proposal.bin');
     try{
       fs.writeFileSync(file,blob);
-      await remote.upload(me,team,title,summary+'\n'+note,file,tag);
+      await remote.upload(me,team,title,(w.trial?'Тест №5 · ':'')+summary+'\n'+note,file,tag);
       w.mark(changes);
       return tag;
     }finally{fs.rmSync(tmp,{recursive:true,force:true});}
@@ -168,6 +187,8 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     const dest=mode==='test'?w.work:root;
     if(!fs.existsSync(path.join(dest,'mods')))throw Error('Проверь папку сборки');
     const items=await proposals(me,w,ids);
+    if(mode==='test'&&items.some(i=>i.summary?.startsWith('Тест №5 · '))&&!w.trial)
+      throw Error('Перейди к тесту №5 в разделе «Моя копия»');
     check();
     const plan=files.plan(dest,items,choices);
     if(plan.conflicts.length)return {conflicts:plan.conflicts};
@@ -214,7 +235,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     const w=workspace(await remote.access());
     settings();
     if(!w.exists())throw Error('Сначала создай рабочую копию');
-    await ask('Запустить тестовую копию?',w.work+'\nИгра запустится с модами и скриптами команды под твоим игровым аккаунтом.','Запустить');
+    await ask(w.trial?'Запустить тест №5 только для новых миров?':'Запустить тестовую копию?',w.work+'\nИгра запустится с модами и скриптами команды под твоим игровым аккаунтом.','Запустить');
     settings();
     return play(w.work);
   });

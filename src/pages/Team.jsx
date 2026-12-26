@@ -17,7 +17,7 @@ function FileList({files,selected,pick}){
 }
 
 export default function Team({go,onCount}){
-  const {toast,settings,refreshPack}=useApp();
+  const {toast,settings,refreshPack,progress}=useApp();
   const [pending,resolve]=useState(null);
   const [user,setUser]=useState(null),[busy,setBusy]=useState(''),[error,fail]=useState('');
   const [tab,setTab]=useState('inbox'),[members,setMembers]=useState([]),[code,setCode]=useState('');
@@ -76,7 +76,7 @@ export default function Team({go,onCount}){
       {user&&<span className="muted">{user.name} · @{user.login}</span>}
       <button className="btn ghost" onClick={refresh} disabled={!!busy||!!pending}><Icon name="refresh"/> Обновить</button>
     </div>
-    {busy&&<div className="tm-status" role="status">{busy}…</div>}
+    {busy&&<div className="tm-status" role="status">{busy}… {progress?.text}</div>}
     {error&&<p className="tm-error" role="alert">{error}</p>}
     <fieldset disabled={!!busy}>
     {pending?<Resolve key={pending.conflicts.map(c=>c.id).join()} pending={pending} cancel={()=>resolve(null)}
@@ -131,15 +131,21 @@ export default function Team({go,onCount}){
         </Section>
       </>}
       {tab==='work'&&<>
+        <Section title={user.trial?'Активен тест №5 · только новые миры':'Тест №5 · Артур и Феникс'} icon="layers">
+          <p>Отдельная папка для команды. Punchy сохранён. Убраны Diagonal Walls и Fences, Steam ’n’ Rails, Arts &amp; Crafts и Compat. Не открывай здесь старые миры — пропадут блоки.</p>
+          <button className="btn primary" onClick={()=>run('Переключаю копию',async()=>{
+            await api('trial',!user.trial);setFiles(null);pick([]);select([]);await load();
+          })}>{user.trial?'Вернуться к основной копии':'Перейти к тесту №5'}</button>
+        </Section>
         <Section title="Рабочая копия" icon="layers">
-          <p>{user.owner?'Копия создаётся из папки автора.':'Перед тестом лаунчер загрузит обновления. Если тот же файл изменён у тебя и у автора, выбери итог вручную.'} Кнопка «Заново» сохранит старую копию рядом.</p>
-          {!user.owner&&<p>Доступна #{user.latest}{user.exists?' · В работе #'+user.version:''} · Для хранения оригинала и копии нужно место на диске.</p>}
+          {!user.trial&&<p>{user.owner?'Копия создаётся из папки автора.':'Перед тестом лаунчер загрузит обновления. Если тот же файл изменён у тебя и у автора, выбери итог вручную.'} Кнопка «Заново» сохранит старую копию рядом.</p>}
+          {!user.owner&&!user.trial&&<p>Доступна #{user.latest}{user.exists?' · В работе #'+user.version:''} · Для хранения оригинала и копии нужно место на диске.</p>}
           <small className="tm-path">{user.work}</small>
           <div className="tm-actions">
-            <button className={'btn '+(user.exists?'ghost':'primary')} onClick={()=>run('Копирую сборку',async()=>{await api('create');setFiles(null);await load();})}>{user.exists?'Заново':'Создать копию'}</button>
+            {!user.trial&&<button className={'btn '+(user.exists?'ghost':'primary')} onClick={()=>run('Копирую сборку',async()=>{await api('create');setFiles(null);await load();})}>{user.exists?'Заново':'Создать копию'}</button>}
             {user.exists&&<>
               <button className="btn" onClick={()=>run('Открываю',()=>api('open'))}>Открыть папку</button>
-              {!user.owner&&<button className="btn" onClick={()=>sync(false)}>Обновить копию</button>}
+              {!user.owner&&!user.trial&&<button className="btn" onClick={()=>sync(false)}>Обновить копию</button>}
               <button className="btn" onClick={()=>user.owner?run('Запускаю',()=>api('play')):sync(true)}><Icon name="play"/> Тестировать</button>
               <button className="btn primary" onClick={()=>run('Сравниваю файлы',async()=>{setFiles(await api('scan'));pick([]);})}>Проверить изменения</button>
             </>}

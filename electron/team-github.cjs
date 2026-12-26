@@ -228,7 +228,16 @@ function service(store,run=cli,request=api,early){
     if(hash(buf)!==row.hash)throw Error('Файл предложения изменился');
     return buf;
   }
-  return {access,members,issue,edit,inbox,upload,download,distribute,
+  async function trial(){
+    checkRepo(await meta(shared),shared);
+    const tag='test-5';
+    const r=await request('repos/'+shared+'/releases/tags/'+tag);
+    const a=r.assets.find(x=>x.name==='proposal.bin');
+    if(r.tag_name!==tag||!r.prerelease||r.draft||r.author.login!==owner||!a||a.uploader.id!==r.author.id||
+        a.size>268435456||!/^sha256:[a-f0-9]{64}$/.test(a.digest))throw Error('Проверь выпуск тестовой сборки №5');
+    return {repo:shared,tag,uid:r.author.id,hash:a.digest.slice(7),size:a.size};
+  }
+  return {access,members,issue,edit,inbox,upload,download,distribute,trial,
     login:()=>run(['auth','login','--hostname','github.com','--git-protocol','https','--web','--clipboard','--skip-ssh-key'])};
 }
 module.exports={service,hash,verify,personal,shared};
