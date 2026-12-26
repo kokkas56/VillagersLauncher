@@ -12,6 +12,7 @@ function idOf(id){
   return id;
 }
 const personal=id=>owner+'/'+prefix+idOf(id);
+const branch=id=>'dev-'+idOf(id);
 function label(s){
   const n=String(s||'').trim();
   if(!n || n.length>40 || /[\u0000-\u001f]/.test(n)) throw Error('Имя от 1 до 40 символов');
@@ -91,6 +92,24 @@ function service(store,run=cli,request=api,early){
     return list.length;
   }
   const meta=repo=>request('repos/'+repo);
+  async function ensureBranch(id,repoInfo){
+    const repo=personal(id),name=branch(id);
+    checkRepo(repoInfo,repo);
+    const base='repos/'+repo;
+    try{
+      await request(base+'/git/ref/heads/'+name);
+    }catch(e){
+      if(e.status!==404)throw e;
+      const source=await request(base+'/branches/'+encodeURIComponent(repoInfo.default_branch||'main'));
+      if(!/^[a-f0-9]{40}$/.test(source.commit?.sha))throw Error('Не найдена исходная ветка участника');
+      try{await request(base+'/git/refs','POST',{ref:'refs/heads/'+name,sha:source.commit.sha});}
+      catch(err){
+        if(err.status!==422)throw err;
+        await request(base+'/git/ref/heads/'+name);
+      }
+    }
+    return name;
+  }
   async function admin(){
     const user=await request('user');
     if(user.login!==owner||!store.get().authorMode)throw Error('Только автор NotYourSpace под аккаунтом kokkas56');
@@ -121,7 +140,7 @@ function service(store,run=cli,request=api,early){
       const code=store.getSecret('team-issued-'+m.id);
       if(m.active&&code&&hash(code)===digest)row.code=code;
       try{Object.assign(row,await activity(m));}catch{row.unknown=true;}
-      result.push(row);
+      result.push({...row,branch:branch(m.id)});
     }
     return result;
   }
@@ -138,8 +157,10 @@ function service(store,run=cli,request=api,early){
     try{exists=await meta(repo);}catch(e){if(e.status!==404)throw e;}
     if(!exists)await run(['repo','create',repo,'--private','--add-readme','--disable-wiki','--description',description(member)]);
     else record(exists);
-    checkRepo(await meta(repo),repo);
+    const repoInfo=await meta(repo);
+    checkRepo(repoInfo,repo);
     await request('repos/'+repo+'/actions/permissions','PUT',{enabled:false});
+    await ensureBranch(user.id,repoInfo);
     if(exists)await request('repos/'+repo,'PATCH',{description:description(member)});
     store.setSecret('team-issued-'+user.id,code);
     try{
@@ -214,10 +235,23 @@ function service(store,run=cli,request=api,early){
     }
     return all.sort((a,b)=>b.date.localeCompare(a.date));
   }
-  async function upload(me,team,title,summary,file,tag){
+  async function upload(me,team,title,summary,file,tag,changes=[]){
     const repo=team?shared:me.repo;
-    checkRepo(await meta(repo),repo);
-    await run(['release','create',tag,file,'--repo',repo,'--prerelease','--latest=false','--title',title,'--notes',summary]);
+    const info=await meta(repo);
+    checkRepo(info,repo);
+    const target=[];
+    if(!team){
+      if(repo!==personal(me.id)||!/^nys-[0-9a-f]{24}$/.test(tag))throw Error('Неверный адрес предложения');
+      verify(info,me,store.getSecret('team-access'));
+      const name=await ensureBranch(me.id,info);
+      const entry={title,summary,tag,sha256:hash(fs.readFileSync(file)),files:changes.map(({path,old,sha,size})=>({path,old,sha,size}))};
+      const commit=await request('repos/'+repo+'/contents/proposals/'+tag+'.json','PUT',{
+        branch:name,message:title,content:Buffer.from(JSON.stringify(entry,null,2)).toString('base64')
+      });
+      if(!/^[a-f0-9]{40}$/.test(commit.commit?.sha))throw Error('GitHub не подтвердил запись в личную ветку');
+      target.push('--target',commit.commit.sha);
+    }
+    await run(['release','create',tag,file,'--repo',repo,...target,'--prerelease','--latest=false','--title',title,'--notes',summary]);
     return repo;
   }
   async function download(row,dir){

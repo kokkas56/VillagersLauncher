@@ -56,12 +56,16 @@ export default function Team({go,onCount}){
       if(play)await api('play');
     });
   }
-  function inspect(mode,choices=mode==='test'?{}:review?.choices||{}){
+  function inspect(mode,choices=mode==='test'?{}:review?.choices||{},selection=ids,copyPrompt=false){
     run(mode==='review'?'Готовлю сравнение':'Проверяю конфликты',async()=>{
-      const res=await api('inspect',{mode,ids,choices});
+      const res=await api('inspect',{mode,ids:selection,choices});
       if(res.conflicts){setReview(null);resolve({mode:mode==='merge'?'review':mode,conflicts:res.conflicts});return;}
       resolve(null);
-      if(mode==='review'){setReview({...res,choices});return;}
+      if(mode==='review'){
+        setReview({...res,choices});
+        if(copyPrompt){await api('copy',res.mergePrompt);toast('Скопирован запрос на проверку и объединение. Вставь его в Codex','ok');}
+        return;
+      }
       toast((mode==='merge'?'Перенесено в папку автора':'Применено в тестовой копии')+' · '+res.count,'ok');
       setFiles(null);select([]);await load();
       if(mode==='test')setTab('work');
@@ -99,7 +103,7 @@ export default function Team({go,onCount}){
       </div>
       {tab==='people'&&<>
         <Section title="Выдать личный код" icon="user">
-          <p>Укажи имя и логин GitHub. Помощник получит текущую сборку, обновления до отзыва и приглашения в личный и общий закрытые репозитории. Публиковать для игроков можешь только ты.</p>
+          <p>Укажи имя и логин GitHub. Лаунчер создаст личную ветку в закрытом репозитории и пригласит помощника в общий проект. Код даёт текущую сборку и обновления до отзыва. Передай его лично в Telegram.</p>
           <div className="tm-actions">
             <input className="input" aria-label="Имя" placeholder="Имя в команде" maxLength={40} value={name} onChange={e=>setName(e.target.value)}/>
             <input className="input" aria-label="GitHub" placeholder="Логин GitHub" maxLength={40} value={login} onChange={e=>setLogin(e.target.value)}/>
@@ -119,6 +123,7 @@ export default function Team({go,onCount}){
             <div className="grow"><b>{m.name}</b> · @{m.by||m.login}
               <small>{!m.active?'Код отключён':m.used?'Подключение · '+fmtDate(m.used):m.unknown?'Нет данных':'Ожидает активации'}{m.active&&m.v?' · Доступна #'+m.v:''}</small>
               <button className="link-btn" onClick={()=>call('shell:open','https://github.com/'+m.repo)}>{m.repo}</button>
+              {m.active&&m.branch&&<button className="link-btn" onClick={()=>call('shell:open','https://github.com/'+m.repo+'/tree/'+m.branch)}>Ветка {m.branch}</button>}
             </div>
             {m.code&&<button className="btn sm" onClick={()=>copy(m.code)}>Копировать код</button>}
             <button className="btn sm" onClick={()=>{setLogin(m.login);setName(m.name);setIssued('');}}>Перевыдать</button>
@@ -155,14 +160,16 @@ export default function Team({go,onCount}){
           {!files.length?<Empty>Новых изменений нет</Empty>:<>
             <div className="tm-actions"><button className="link-btn" onClick={()=>pick(picked.length===files.length?[]:files.map(f=>f.path))}>{picked.length===files.length?'Снять выбор':'Выбрать всё'}</button><span>Выбрано {picked.length}</span></div>
             <FileList files={files} selected={picked} pick={key=>pick(flip(picked,key))}/>
-            <input className="input" value={title} maxLength={90} onChange={e=>setTitle(e.target.value)} placeholder="Коротко о правке"/>
+            <input className="input" value={title} maxLength={90} onChange={e=>setTitle(e.target.value)} placeholder="Коротко о правке · можно оставить пустым"/>
             <textarea className="input" rows={2} maxLength={260} value={note} onChange={e=>setNote(e.target.value)} placeholder="Что поменялось и как это проверить"/>
             <div className="tm-actions">
-              {!user.owner&&<select className="input" value={team?'all':'owner'} onChange={e=>setTeam(e.target.value==='all')}><option value="owner">Только автору</option><option value="all">Всей команде</option></select>}
-              <button className="btn primary" disabled={!title.trim()||!picked.length} onClick={()=>run('Отправляю предложение',async()=>{
-                await api('send',{title,note,files:files.filter(f=>picked.includes(f.path)),team});
-                setFiles(null);setTitle('');setNote('');setTab('inbox');await load();toast('Отправлено','ok');
-              })}>{team||user.owner?'Отправить команде':'Отправить автору'}</button>
+              {!user.owner&&<select className="input" value={team?'all':'owner'} onChange={e=>setTeam(e.target.value==='all')}><option value="owner">Только Кокку</option><option value="all">Всей команде</option></select>}
+              <button className="btn primary" disabled={!picked.length} onClick={()=>run('Отправляю предложение',async()=>{
+                const first=picked[0].split('/').pop().slice(0,68);
+                const auto=first+(picked.length>1?' и ещё '+(picked.length-1):'');
+                await api('send',{title:title.trim()||auto,note,files:files.filter(f=>picked.includes(f.path)),team});
+                setFiles(null);setTitle('');setNote('');setTeam(false);setTab('inbox');await load();toast('Отправлено','ok');
+              })}>{team||user.owner?'Отправить команде':'Отправить Кокку'}</button>
             </div>
           </>}
         </Section>}
@@ -177,6 +184,11 @@ export default function Team({go,onCount}){
             <small>{fmtBytes(r.size)}</small>
           </label>)}
           {!!rows.length&&<div className="tm-actions">
+            {user.owner&&!history&&<button className="btn" onClick={()=>{
+              const incoming=rows.filter(r=>r.by!==user.login).map(r=>r.hash);
+              if(!incoming.length){toast('Новых правок от помощников пока нет','info');return;}
+              select(incoming);inspect('review',{},incoming,true);
+            }}>Все правки → запрос на объединение</button>}
             <button className="btn" disabled={!ids.length} onClick={()=>inspect('test')}>В тестовую копию</button>
             {user.owner&&<button className="btn primary" disabled={!ids.length} onClick={()=>inspect('review')}>{review?'Обновить проверку':'Подготовить для Codex'}</button>}
             {!history&&<button className="btn ghost" disabled={!ids.length} onClick={()=>run('В архив',async()=>{await api('archive',ids);select([]);await load();})}>В архив</button>}
@@ -184,9 +196,10 @@ export default function Team({go,onCount}){
         </Section>
         {review&&<Section title={'Проверка · '+review.files.length+' файлов'} icon="layers">
           <FileList files={review.files}/>
-          <p>{review.summary||'Скопируй запрос и отправь его в чат Codex на этом компьютере. После проверки нажми «Обновить проверку» для той же выборки.'}</p>
+          <p>{review.summary||'Вставь запрос в чат Codex на этом компьютере. После объединения в чате отправь предложения в архив. Если выбрал только проверку, нажми «Обновить проверку» для той же выборки.'}</p>
           <div className="tm-actions">
-            <button className="btn" onClick={()=>copy(review.prompt)}>Скопировать запрос</button>
+            <button className="btn" onClick={()=>copy(review.prompt)}>Только проверка</button>
+            <button className="btn" onClick={()=>copy(review.mergePrompt)}>Скопировать запрос на объединение</button>
             <button className="btn primary" disabled={!review.approved} onClick={()=>inspect('merge')}>Объединить у себя</button>
           </div>
         </Section>}

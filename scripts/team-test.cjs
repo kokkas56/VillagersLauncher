@@ -45,7 +45,13 @@ test('personal issue, join, identity, name, usage, reissue and removal with simu
   for(const f of Object.keys(require.cache))if(!cache.includes(f))delete require.cache[f];
   const early={encrypt,decrypt,keys:async()=>{},releases:async()=>[{version,tag:'early-'+version}],keyFor:async()=>keys[version],
     redeem:async code=>{assert.equal(code,'VKV-'+version+'-'+keys[version].toString('base64url'));(secrets.earlyCodes??=[]).push(code);}};
+  let branchCreated=false,uploaded=false;
   const gh=github.service(store,async args=>{
+    if(args[0]==='release'){
+      assert.equal(args[args.indexOf('--target')+1],'b'.repeat(40));
+      assert.equal(args[args.indexOf('--repo')+1],repo);
+      uploaded=true;return;
+    }
     if(args[1]==='list')return JSON.stringify([{name:repo.split('/')[1],description:r.description,isPrivate:true}]);
     assert(args.includes('--private'));
     r={...shared,full_name:repo,description:args.at(-1)};
@@ -54,6 +60,22 @@ test('personal issue, join, identity, name, usage, reissue and removal with simu
     if(url==='user')return me;
     if(url==='users/alice'||url==='user/81')return user;
     if(url==='repos/'+github.shared)return shared;
+    if(url==='repos/'+repo+'/git/ref/heads/dev-81'){
+      if(!branchCreated)throw Object.assign(Error(),{status:404});
+      return {ref:'refs/heads/dev-81'};
+    }
+    if(url==='repos/'+repo+'/branches/main')return {commit:{sha:'a'.repeat(40)}};
+    if(url==='repos/'+repo+'/git/refs'&&method==='POST'){
+      assert.equal(body.ref,'refs/heads/dev-81');assert.equal(body.sha,'a'.repeat(40));
+      branchCreated=true;return {};
+    }
+    if(url.startsWith('repos/'+repo+'/contents/proposals/')&&method==='PUT'){
+      assert.equal(body.branch,'dev-81');
+      const json=Buffer.from(body.content,'base64').toString();
+      assert(!json.includes(secrets['team-access']));
+      assert.equal(JSON.parse(json).files[0].path,'mods/a.jar');
+      return {commit:{sha:'b'.repeat(40)}};
+    }
     if(url==='repos/'+repo){
       if(!r)throw Object.assign(Error(),{status:404});
       if(method==='PATCH')Object.assign(r,body);
@@ -68,6 +90,7 @@ test('personal issue, join, identity, name, usage, reissue and removal with simu
     throw Error(url);
   },early);
   const first=await gh.issue({name:'Дизайнер',login:'alice'});
+  assert(branchCreated);
   assert.equal(ops.filter(([u,m])=>u.includes('/collaborators/')&&m==='PUT').length,2);
   assert(!r.description.includes(first.code));
   me=user;
@@ -75,6 +98,8 @@ test('personal issue, join, identity, name, usage, reissue and removal with simu
   await assert.rejects(gh.access('NYD-81-'+'F'.repeat(64),true));
   assert(!secrets.earlyCodes);
   assert.equal((await gh.access(first.code,true)).name,'Дизайнер');
+  await gh.upload(await gh.access(),false,'title','note',__filename,'nys-'+'a'.repeat(24),[{path:'mods/a.jar'}]);
+  assert(uploaded);
   assert.equal(secrets.earlyCodes.length,1);
   assert(!r.description.includes(keys[1].toString('base64url')));
   await assert.rejects(gh.issue({name:'admin',login:'alice'}));
@@ -91,6 +116,7 @@ test('personal issue, join, identity, name, usage, reissue and removal with simu
   assert.equal(member.by,'alice');assert.equal(member.name,'Алиса');
   const second=await gh.issue({name:'Алиса',login:'alice'});
   assert.notEqual(first.code,second.code);
+  assert.equal(ops.filter(([url,method])=>method==='POST'&&url.endsWith('git/refs')).length,1);
   assert.throws(()=>github.verify(r,user,first.code));
   assert.throws(()=>github.verify(r,owner,second.code));
   await gh.edit({id:81,revoke:true});
