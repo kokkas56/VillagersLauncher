@@ -1,6 +1,8 @@
 // Files managed by future NotYourSpace releases. Existing seed manifests
 // (including #4) still keep the original first-install-only behaviour.
+const scoped=require('./f1-settings.json');
 const targeted=new Map([
+  ...Object.entries(scoped),
   ['config/grapestorcheslogic-common.toml',['torch_lifetime_min']],
   ['config/kokkhud-client.toml',['enableColdSlowdown']],
   ['config/sawmill-common.toml',['sort_recipes']]
@@ -34,12 +36,13 @@ function merge(name,local,incoming,previous){
     const lines=local.split(/\r?\n/);
     const before=assignments(local);
     for(const [id,row] of after){
-      if(!wanted.includes(row.name)||!/^(true|false|[0-9]+)\s*(#.*)?$/.test(row.value))continue;
+      const field=scoped[name]?id.replace('\0',' '):row.name;
+      if(!wanted.includes(field)||!/^(true|false|[0-9]+(?:\.[0-9]+)?|"[A-Z_]+")\s*(#.*)?$/.test(row.value))continue;
       const here=before.get(id);
       if(here)lines[here.index]=here.prefix+row.value;
       else{
         const section=id.split('\0')[0];
-        let index=section?lines.findIndex(line=>line.trim()===section):-1;
+        let index=section?lines.findIndex(line=>line.trim().split(']')[0]+']'===section):-1;
         if(section&&index===-1)index=lines.push(section)-1;
         lines.splice(index+1,0,row.prefix+row.value);
       }

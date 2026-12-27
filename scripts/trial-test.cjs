@@ -9,7 +9,7 @@ const env=t=>{
   const write=(file,b)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,b);};
   return {dir,write};
 };
-test('eight managed configs are tracked, custom settings survive upgrades',async t=>{
+test('ten managed configs are tracked, custom settings survive upgrades',async t=>{
   const {dir,write}=env(t);
   const settings={sky:true,minecraftVersion:'1.20.1',strictDirs:['mods']};
   const mock=(name,exports)=>{const file=require.resolve('../electron/'+name+'.cjs');require.cache[file]={exports};};
@@ -17,7 +17,7 @@ test('eight managed configs are tracked, custom settings survive upgrades',async
   mock('early',{});
   mock('net',{sha1File:async f=>sha(fs.readFileSync(f))});
   const pack=require('../electron/pack.cjs'),sky=require('../electron/sky.cjs');
-  const entries=['grapestorcheslogic-common.toml','kokkhud-client.toml','sawmill-common.toml','betterdays-common.toml','c2me.toml','everycomp-hazardous.toml','vanillabackport-client.toml','pickupnotifier/pickupnotifier-client.toml'].map(n=>'config/'+n);
+  const entries=['sleep_tight-common.toml','everycomp-entries.toml','grapestorcheslogic-common.toml','kokkhud-client.toml','sawmill-common.toml','betterdays-common.toml','c2me.toml','everycomp-hazardous.toml','vanillabackport-client.toml','pickupnotifier/pickupnotifier-client.toml'].map(n=>'config/'+n);
   const local='[general]\ninclude_items = true\nscale = 7\n',incoming='[general]\ninclude_items = false\nscale = 4\n';
   const player=path.join(dir,entries.at(-1)),personal='config/iris.properties';
   for(const name of entries){assert(files.allowed(name));write(path.join(dir,name),local);}
@@ -83,4 +83,15 @@ test('three new game settings preserve personal keys even after another update',
     assert.equal(result,next.replace('scale = 4','scale = 8'));
     assert.equal(configs.merge(name,result,next,result),result);
   }
+});
+test('F1 changes only the intended sleep and wood sections and keeps personal preferences',()=>{
+  const sleep='config/sleep_tight-common.toml',wood='config/everycomp-entries.toml';
+  const local='[sleep_benefits]\nhealing = "MAX"\nvolume = 7\n[custom]\nhealing = "MAX"';
+  const next='[sleep_benefits]\nhealing = "NONE"\nvolume = 2\n[custom]\nhealing = "NONE"\n[bedbugs]\nspawn_chance = 0.0';
+  const merged=configs.merge(sleep,local,next);
+  assert.equal(merged,local.replace('"MAX"','"NONE"')+'\n[bedbugs]\nspawn_chance = 0.0');
+  assert.equal(configs.merge(sleep,merged,next),merged);
+  const a='[entries.wood_type.valhelsia_furniture]\nchair = false\n[other]\nchair = false';
+  assert.equal(configs.merge(wood,a,a.replaceAll('false','true')),a.replace('false','true'));
+  for(const name of ['oculus.properties','defaultoptions/keybindings.txt'])assert(!configs.managed('config/'+name));
 });
