@@ -698,6 +698,7 @@ const publicJoin = require('./publicJoin.cjs').create({
   }
 });
 handle('hosting:publicStatus', publicJoin.status);
+handle('hosting:publicAddress', publicJoin.useAddress);
 handle('hosting:publicStart', publicJoin.start);
 handle('hosting:publicRelink', publicJoin.relink);
 handle('hosting:publicRemember', publicJoin.remember);

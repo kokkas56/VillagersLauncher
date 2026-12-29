@@ -168,7 +168,7 @@ function readVarint(buf, off) {
   return { val, off };
 }
 
-function pingServer(address, timeout = 4500) {
+function pingServer(address, timeout = 4500, handshakeHost, signal) {
   let host = address.trim();
   let port = 25565;
   const m = /^\[?([^\]]+?)\]?(?::(\d+))?$/.exec(host);
@@ -178,21 +178,27 @@ function pingServer(address, timeout = 4500) {
     const sock = netSock.createConnection({ host, port });
     let buf = Buffer.alloc(0);
     const done = (r) => { sock.destroy(); resolve(r); };
+    const cancel=()=>done({online:false,error:'cancelled'});
+    signal?.addEventListener('abort',cancel,{once:true});
+    sock.once('close',()=>signal?.removeEventListener('abort',cancel));
     sock.setTimeout(timeout, () => done({ online: false, error: 'timeout' }));
     sock.on('error', (e) => done({ online: false, error: e.code || e.message }));
     sock.on('connect', () => {
-      const hostBuf = Buffer.from(host, 'utf8');
+      const hostBuf = Buffer.from(handshakeHost || host, 'utf8');
       const portBuf = Buffer.alloc(2); portBuf.writeUInt16BE(port);
       const hs = Buffer.concat([varint(767), varint(hostBuf.length), hostBuf, portBuf, varint(1)]);
       sock.write(packet(0, hs));
       sock.write(packet(0, Buffer.alloc(0)));
     });
     sock.on('data', (d) => {
+      if(buf.length+d.length>1048576)return done({online:false,error:'bad response'});
       buf = Buffer.concat([buf, d]);
       const len = readVarint(buf, 0);
       if (!len || buf.length < len.off + len.val) return;
       const id = readVarint(buf, len.off);
+      if(!id||id.val!==0)return done({online:false,error:'bad response'});
       const sl = readVarint(buf, id.off);
+      if(!sl||sl.val<0||sl.off+sl.val>buf.length)return done({online:false,error:'bad response'});
       const json = buf.slice(sl.off, sl.off + sl.val).toString('utf8');
       try {
         const data = JSON.parse(json);

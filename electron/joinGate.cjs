@@ -54,7 +54,7 @@ function message(socket,obj){
   const body=Buffer.concat([Buffer.of(0),varint(json.length),json]);
   socket.write(Buffer.concat([varint(body.length),body]));
 }
-function gate({target,port,notify,blocked,timeout=20000}){
+function gate({target,port,notify,blocked,timeout=20000,versionName=()=>"SpaceLauncher"}){
   const sockets=new Set(), pending=new Map();
   let last=0;
   const server=net.createServer(s=>{
@@ -96,7 +96,7 @@ function gate({target,port,notify,blocked,timeout=20000}){
             notify({id,name:info.name,expires});
             return;
           }
-          message(s,{version:{name:'SpaceLauncher',protocol:info.version},description:{text:'Вход по подтверждению хозяина'},enforcesSecureChat:false});
+          message(s,{version:{name:versionName(),protocol:info.version},description:{text:'Вход по подтверждению хозяина'},enforcesSecureChat:false});
           ping=true; buf=buf.subarray(info.offset);
         }
         if(buf.length>=10) {

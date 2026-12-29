@@ -3,6 +3,7 @@ const {spawn}=require('node:child_process');
 const {createInterface}=require('node:readline');
 const {setTimeout:wait}=require('node:timers/promises');
 const {gate}=require('./joinGate.cjs');
+const {normalize,checkAddress}=require('./existingTunnel.cjs');
 const PORT=25576;
 const HASH='7b39d362b045b929e93c52a389172bfc0f323c4e0578255854391a9478d0b636';
 const URL_AGENT='https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playitd-windows-x86_64-signed.exe';
@@ -24,11 +25,22 @@ async function binary(dir,signal){
 async function api(route,body,signal,secret){
   const headers={'Content-Type':'application/json'};
   if(secret)headers.Authorization='Agent-Key '+secret;
-  const r=await fetch('https://api.playit.gg/'+route,{method:'POST',redirect:'error',headers,body:JSON.stringify(body),signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
-  if(!r.ok)throw Error('Playit недоступен. Проверь интернет и повтори.');
-  const reply=await r.json();
-  if(reply.status!=='success'){
-    const reason=reply.data?.message||reply.data;
+  let r;
+  try{
+    r=await fetch('https://api.playit.gg/'+route,{method:'POST',redirect:'error',headers,body:JSON.stringify(body),signal:AbortSignal.any([signal,AbortSignal.timeout(12000)])});
+  }catch(e){
+    signal.throwIfAborted();
+    throw Error(e.name==='TimeoutError'?'Playit не ответил за 12 секунд. Проверь соединение и VPN.':'Нет соединения с API Playit. Проверь сеть и VPN.');
+  }
+  return parseReply(r,route);
+}
+async function parseReply(r,route){
+  if(r.status===429)throw Error('Playit ограничил частоту запросов. Подожди минуту перед повтором.');
+  const reply=await r.json().catch(()=>null);
+  if(!r.ok||reply?.status!=='success'){
+    const raw=reply?.data?.message??reply?.data;
+    const reason=typeof raw==='string'?raw:'';
+    const stage=route==='v1/tunnels/create'?'создание туннеля':route==='v1/agents/rundata'?'проверка агента':'привязка';
     const message={
       RequiresVerifiedAccount:'Подтверди почту в Playit и повтори подключение.',
       EmailMustBeVerified:'Подтверди почту в Playit и повтори подключение.',
@@ -38,21 +50,30 @@ async function api(route,body,signal,secret){
       RequiresPlayitPremium:'Playit отказал в бесплатном туннеле. Проверь лимиты аккаунта.',
       AgentVersionTooOld:'Playit ещё не зарегистрировал версию агента. Повтори подключение.',
     };
-    const error=Error(Object.hasOwn(message,reason)?message[reason]:'Playit отклонил запрос. Проверь привязку и лимиты аккаунта.');
+    const fallback=r.status>=500?'Сбой сервиса Playit. Повтори позже.':'Playit отклонил запрос. Проверь привязку и лимиты аккаунта.';
+    const error=Error((Object.hasOwn(message,reason)?message[reason]:fallback)+' ('+stage+', HTTP '+r.status+')');
     error.reason=reason;
     throw error;
   }
   return reply.data;
 }
-function route(data){
-  if(data.tunnels?.length!==1 || data.pending?.length)return null;
-  const [t]=data.tunnels;
+function routeProblem(data){
+  if((data.tunnels?.length||0)+(data.pending?.length||0)>1)return 'У агента несколько туннелей. Нужен отдельный агент с одним туннелем.';
+  if(data.pending?.length)return 'Playit ещё настраивает туннель. Проверь тип и дождись активации.';
+  const t=data.tunnels?.[0];
+  if(!t?.id)return 'Playit пока не выдал туннель.';
+  if(t.disabled_reason)return 'Туннель отключён в Playit. Проверь его состояние в аккаунте.';
+  if(t.port_count!==1 || t.port_type!=='tcp' || t.tunnel_type!=='minecraft-java')
+    return 'Выбран другой тип туннеля. Нужен Minecraft Java с одним TCP-портом.';
   const fields=t.agent_config?.fields||[];
   const field=name=>fields.find(f=>f.name===name)?.value;
-  if(t.disabled_reason || t.port_count!==1 || t.port_type!=='tcp' || t.tunnel_type!=='minecraft-java' ||
-    !['127.0.0.1','',undefined].includes(field('local_ip')) || field('local_port')!==String(PORT) ||
-    ![undefined,'','none','off','false','disabled'].includes(field('proxy_protocol')))return null;
-  return t.id;
+  if(!['127.0.0.1','',undefined].includes(field('local_ip')))return 'В Playit указан другой Local IP. Нужен 127.0.0.1.';
+  if(field('local_port')!==String(PORT))return 'В Playit неверный Local Port. Укажи '+PORT+'.';
+  if(![undefined,'','none','off','false','disabled'].includes(field('proxy_protocol')))return 'Отключи Proxy Protocol в Playit.';
+  return null;
+}
+function route(data){
+  return routeProblem(data)?null:data.tunnels[0].id;
 }
 // Playit v1. The default allocation uses the Minecraft Java preset, never a paid region.
 function tunnelRequest(agent_id){
@@ -80,7 +101,13 @@ async function provision({signal,secret,agent,store,check,request=api,delay=wait
   if(!d.tunnels.length && !d.pending.length && !expected){
     if(!d.permissions?.is_self_managed)throw Error('Нужна новая привязка Playit.');
     check();
-    const result=await request('v1/tunnels/create',tunnelRequest(agent),signal,secret);
+    let result;
+    try{result=await request('v1/tunnels/create',tunnelRequest(agent),signal,secret);}
+    catch(error){
+      if(d.permissions?.account_status==='email-not-verified' && !error.message.includes('почту'))
+        throw Error(error.message+' В Playit также не подтверждена почта. Подтверди её и повтори вход.');
+      throw error;
+    }
     if(!result?.id)throw Error('Playit не вернул номер туннеля.');
     expected=result.id;
     store.setSecret(key,expected);
@@ -103,7 +130,8 @@ function create({store,server,shell,notify,encrypted}){
   let active=null, state={phase:'off'};
   const autoKey=()=> 'playit:auto:'+digest(JSON.stringify([store.get().profileId,server.dir()]));
   const auto=()=>store.getSecret(autoKey());
-  const status=()=>({...state,auto:!!auto(),port:PORT,paired:!!store.getSecret(KEY),supported:process.platform==='win32'&&process.arch==='x64'});
+  const manualKey=()=>autoKey()+':address';
+  const status=()=>({...state,autoAddress:auto()?.address||null,saved:store.getSecret(manualKey())||'',auto:!!auto(),port:PORT,paired:!!store.getSecret(KEY),supported:process.platform==='win32'&&process.arch==='x64'});
   function stop(error){
     const s=active; active=null;
     state=error?{phase:'error',error}:{phase:'off'};
@@ -113,7 +141,33 @@ function create({store,server,shell,notify,encrypted}){
     if(s.child && s.child.exitCode===null)s.child.kill();
     s.gate?.close(); s.cleanup?.(); notify(null);
   }
+  async function listen(s,check){
+    const base=server.dir();
+    const props=fs.readFileSync(path.join(base,'server.properties'),'utf8');
+    const target=Number(/^server-port=(\d+)\s*$/m.exec(props)?.[1]);
+    if(!Number.isInteger(target)||target<1||target>65535||target===PORT)throw Error('Проверь порт сервера. Для входа зарезервирован 25576.');
+    s.gate=gate({port:PORT,target,notify,versionName:()=>s.marker||'SpaceLauncher',blocked:({name,uuid})=>{
+      try{
+        const file=path.join(base,'ops.json');
+        const ops=JSON.parse(fs.readFileSync(file,'utf8'));
+        return (s.address && state.phase!=='online')||server.state()!=='running'||ops.some(op=>op.name.toLowerCase()===name.toLowerCase()||op.uuid.replaceAll('-','').toLowerCase()===uuid);
+      }catch{return true;}
+    }});
+    await s.gate.listen(); check();
+  }
+  async function external(s){
+    const signal=s.cancel.signal;
+    const check=()=>{signal.throwIfAborted();if(server.state()!=='running')throw Error('Сервер остановлен.');};
+    s.marker=crypto.randomUUID();
+    await listen(s,check);
+    await checkAddress(s.address,s.marker,signal,require('./extras.cjs').pingServer);
+    check();
+    s.marker=null;
+    store.setSecret(autoKey(),s.remember?{address:s.address}:null);
+    state={phase:'online',external:true,address:s.address};
+  }
   async function run(s){
+    if(s.address)return external(s);
     const {signal}=s.cancel;
     const check=()=>{signal.throwIfAborted();if(server.state()!=='running')throw Error('Сервер остановлен.');};
     const dir=path.join(store.RUNTIME_DIR,'playit');
@@ -150,7 +204,7 @@ function create({store,server,shell,notify,encrypted}){
     if(s.expected && (s.expected.agent!==data.agent_id || s.expected.id!==id))
       throw Error('Туннель изменился. Для открытия требуется твоё подтверждение.');
     if(!id && (data.tunnels.length || data.pending.length>1 || data.pending.some(p=>p.tunnel_type!=='minecraft-java' || p.port_type!=='tcp' || p.port_count!==1))){
-      state={phase:'setup'};
+      state={phase:'setup',problem:routeProblem(data)};
       s.link='https://playit.gg/account/tunnels';
       return;
     }
@@ -163,18 +217,7 @@ function create({store,server,shell,notify,encrypted}){
     state={phase:'download'};
     const exe=await binary(dir,signal);
     check();
-    const base=server.dir();
-    const props=fs.readFileSync(path.join(base,'server.properties'),'utf8');
-    const target=Number(/^server-port=(\d+)\s*$/m.exec(props)?.[1]);
-    if(!Number.isInteger(target)||target<1||target>65535||target===PORT)throw Error('Проверь порт сервера. Для входа зарезервирован 25576.');
-    s.gate=gate({port:PORT,target,notify,blocked:({name,uuid})=>{
-      try{
-        const file=path.join(base,'ops.json');
-        const ops=JSON.parse(fs.readFileSync(file,'utf8'));
-        return server.state()!=='running'||ops.some(op=>op.name.toLowerCase()===name.toLowerCase()||op.uuid.replaceAll('-','').toLowerCase()===uuid);
-      }catch{return true;}
-    }});
-    await s.gate.listen(); check();
+    await listen(s,check);
     state={phase:'connecting'};
     // Isolated temporary file in the user's private temp directory. Never expose the key in argv or logs.
     const tmp=path.join(require('node:os').tmpdir(),'space-playit-'+crypto.randomUUID()+'.toml');
@@ -231,13 +274,13 @@ function create({store,server,shell,notify,encrypted}){
       }catch{fail('Не удалось прочитать состояние Playit.');}
     });
   }
-  function start(remember=false,relink=false,expected=null){
+  function start(remember=false,relink=false,expected=null,address=null){
     if(active && state.phase!=='setup' && !(relink && state.phase==='legacy'))return status();
     if(!status().supported || !encrypted())throw Error('Нужны Windows x64 и защищённое хранилище.');
     if(server.state()!=='running')throw Error('Сначала запусти сервер.');
     stop();
     state={phase:'checking'};
-    const s=active={cancel:new AbortController(),remember:remember===true,relink,expected};
+    const s=active={cancel:new AbortController(),remember:remember===true,relink,expected,address};
     run(s).catch(e=>{if(active===s)stop(e.code==='EADDRINUSE'?'Локальный порт 25576 занят.':e.message||'Ошибка подключения Playit');});
     return status();
   }
@@ -249,17 +292,27 @@ function create({store,server,shell,notify,encrypted}){
     if(was||active)return;
     try{
       const expected=auto();
-      if(expected?.id && expected?.agent)start(true,false,expected);
+      if(expected?.address)start(true,false,null,normalize(expected.address));
+      else if(expected?.id && expected?.agent)start(true,false,expected);
     }catch(error){stop(error.message);}
   }
   function remember(enabled){
     if(enabled && state.phase!=='online')throw Error('Сначала получи адрес.');
-    store.setSecret(autoKey(),enabled?{agent:active.agent,id:active.id}:null);
+    store.setSecret(autoKey(),enabled?(active.address?{address:active.address}:{agent:active.agent,id:active.id}):null);
   }
-  return {status,serverState,remember,start:(remember)=>start(remember),
+  function useAddress(input){
+    if(active && !['setup','legacy'].includes(state.phase))throw Error('Сначала закрой текущий доступ.');
+    const address=normalize(input?.address);
+    if(active)stop();
+    store.setSecret(manualKey(),address);
+    if(auto()?.address!==address)remember(false);
+    if(server.state()==='running')return start(input.auto===true,false,null,address);
+    return status();
+  }
+  return {status,serverState,remember,useAddress,start:(remember)=>start(remember),
     relink:(remember)=>{if(state.phase==='legacy')return start(remember,true);},
     stop,open:()=>{if(active?.link && ['claim','setup'].includes(state.phase))return shell.openExternal(active.link);},
-    forget:()=>{stop();remember(false);store.setSecret(KEY,null);},
+    forget:()=>{stop();if(!auto()?.address)remember(false);store.setSecret(KEY,null);},
     decide:(id,allow)=>active?.gate?.decide(id,allow)??false};
 }
-module.exports={create,route,binary,provision,tunnelRequest};
+module.exports={create,route,binary,provision,tunnelRequest,parseReply};

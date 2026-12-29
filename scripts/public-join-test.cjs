@@ -84,4 +84,38 @@ async function provisioning(){
   assert.throws(()=>api.remember(true));
   console.log('Playit: creation, reuse, pending allocation, old permission, wrong port, timeout, cancellation, opt-in OK');
 }
-provisioning().then(test).finally(()=>clearTimeout(watchdog));
+async function responses(){
+  const {parseReply}=require('../electron/publicJoin.cjs');
+  const reply=(status,data)=>parseReply(new Response(JSON.stringify(data),{status}),'v1/tunnels/create');
+  await assert.rejects(reply(403,{status:'error',data:{type:'auth',message:'EmailMustBeVerified'}}),/Подтверди почту.*403/);
+  await assert.rejects(reply(400,{status:'fail',data:'RequiresVerifiedAccount'}),/Подтверди почту.*400/);
+  await assert.rejects(reply(429,{}),/частоту/);
+  await assert.rejects(parseReply(new Response('bad gateway',{status:502}),'v1/tunnels/create'),/Сбой сервиса.*502/);
+  assert.deepEqual(await reply(200,{status:'success',data:{id:'ok'}}),{id:'ok'});
+  console.log('Playit HTTP errors and success OK');
+}
+async function existing(){
+  const {normalize,checkAddress}=require('../electron/existingTunnel.cjs');
+  const host='demo.tun.ply.gg';
+  assert.equal(normalize('  DEMO.tun.ply.gg  '),host);
+  for(const bad of ['https://playit.gg/account','a.tun.ply.gg:65536','a.tun.ply.gg:0','127.0.0.1','ply.gg.other.com','a..ply.gg','a.ply.gg/path'])assert.throws(()=>normalize(bad));
+  require.cache[require.resolve('../electron/store.cjs')]={exports:{DATA_DIR:__dirname}};
+  const {pingServer}=require('../electron/extras.cjs');
+  const g=gate({port:0,target:1,notify:()=>{},blocked:()=>true,versionName:()=>'probe'});
+  const port=await g.listen();
+  try{
+    const signal=new AbortController().signal;
+    const resolve=async name=>{assert.equal(name,'_minecraft._tcp.'+host);return [{name:host+'.',port:18557}];};
+    const ping=(address,timeout,name,token)=>{
+      assert.equal(address,host+':18557');
+      assert.equal(name,host);
+      return pingServer('127.0.0.1:'+port,timeout,name,token);
+    };
+    await checkAddress(host,'probe',signal,ping,resolve);
+    await checkAddress(host+':18557','probe',signal,ping,()=>assert.fail('explicit port'));
+    await assert.rejects(checkAddress(host,'mismatch',signal,ping,resolve),/25576/);
+    await assert.rejects(checkAddress(host,'probe',signal,async()=>({online:false}),resolve),/25576/);
+    console.log('Existing Playit address: normalization, SRV, explicit port, loopback status, wrong server and offline OK');
+  }finally{g.close();}
+}
+responses().then(existing).then(provisioning).then(test).finally(()=>clearTimeout(watchdog));
