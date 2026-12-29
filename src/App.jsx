@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useApp } from './lib/app.jsx';
 import { call, on } from './lib/api.js';
+import { JoinRequest } from './components/PublicJoin.jsx';
 import Orbit from './components/Orbit.jsx';
 import SceneHost, { SCENES, scenesFor, sceneById } from './components/SceneHost.jsx';
 import { rewardById, THEMES } from './games/rewards.js';
@@ -349,6 +350,7 @@ export default function App() {
       {!editor && page !== 'friends' && <FriendNotices fs={fs} onOpen={() => go('friends')} />}
       {!editor && page === 'friends' && fs && fs.invites && fs.invites.length > 0 && <FriendNotices fs={{ ...fs, prompt: null }} />}
       <Toasts />
+      <JoinRequest />
     </div>
   );
 }

@@ -682,7 +682,29 @@ handle('net:leave', () => { store.set({ activeRoom: null }); return tunnelWin ? 
 // ---------------- сервер сборки ----------------
 const server = require('./server.cjs');
 const hosting = require('./hosting.cjs');
-server.init((ch, data) => { send(ch, data); if (ch === 'server-state') { onServerState(data); if (friendsApi) friendsApi.onServerState(data); } });
+const publicJoin = require('./publicJoin.cjs').create({
+  store, server, shell, encrypted: () => require('electron').safeStorage.isEncryptionAvailable(),
+  notify: request => {
+    if (!win || win.isDestroyed()) return;
+    win.webContents.send('public-request', request);
+    win.flashFrame(!!request);
+    if (request && !win.isVisible()) win.showInactive();
+    if (request && !win.isFocused() && Notification.isSupported()) {
+      const note = new Notification({title:'Запрос на вход', body:request.name + ' хочет войти. Подтверди в SpaceLauncher.'});
+      note.on('click', () => { if (win && !win.isDestroyed()) { win.show(); win.focus(); } });
+      note.show();
+      setTimeout(() => note.close(), 20000).unref();
+    }
+  }
+});
+handle('hosting:publicStatus', publicJoin.status);
+handle('hosting:publicStart', publicJoin.start);
+handle('hosting:publicStop', () => publicJoin.stop());
+handle('hosting:publicForget', publicJoin.forget);
+handle('hosting:publicOpen', publicJoin.open);
+handle('hosting:publicDecide', publicJoin.decide);
+app.on('before-quit', () => publicJoin.stop());
+server.init((ch, data) => { if(ch==='server-state' && data.state!=='running') publicJoin.stop(); send(ch, data); if (ch === 'server-state') { onServerState(data); if (friendsApi) friendsApi.onServerState(data); } });
 
 // ---------- свой сервер: туннель + «в сети» для каталога + трей ----------
 let tray = null;

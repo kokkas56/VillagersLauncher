@@ -4,6 +4,7 @@ import { call, on } from '../lib/api.js';
 import Icon from '../components/Icon.jsx';
 import { Section, Progress } from '../components/ui.jsx';
 import { joinByKey } from '../lib/joinServer.js';
+import PublicJoin from '../components/PublicJoin.jsx';
 import RadminInfo from '../components/RadminInfo.jsx';
 
 // Игра с друзьями: своя «локальная сеть» через лаунчер (Windows и Mac вместе, без VPN и аккаунтов) и сервер сборки.
@@ -375,6 +376,7 @@ function ServerCard({ t, toast, settings, saveSettings, progress, account, openA
         <small className="muted">{hp.hasPassword ? t('По ключу заходит любой, кто знает ещё и пароль.') : t('По ключу заходит любой, у кого он есть. Нужен контроль — задай пароль.')} {t('Чтобы сервер появился у всех во вкладке «Сервера», отправь ключ автору сборки.')}</small>
       </div>
 
+      <PublicJoin running={st.state === 'running'} toast={toast} />
       <ServerGame t={t} toast={toast} hp={hp} setHp={setHp} running={st.state === 'running'} />
       <ServerMods t={t} st={st} settings={settings} saveSettings={saveSettings} running={running} busy={busy} onSync={syncMods} />
 
