@@ -118,4 +118,35 @@ async function existing(){
     console.log('Existing Playit address: normalization, SRV, explicit port, loopback status, wrong server and offline OK');
   }finally{g.close();}
 }
-responses().then(existing).then(provisioning).then(test).finally(()=>clearTimeout(watchdog));
+async function importTests(){
+  const {agentKey,pickFile}=require('../electron/playitImport.cjs');
+  const secret='cd'.repeat(32);
+  assert.equal(agentKey('secret_key = "'+secret+'"\n'),secret);
+  assert.equal(agentKey(secret),secret);
+  for(const sample of ['123','VKS1-xxxx','agent.ply.gg','secret_key = "x"',''])assert.throws(()=>agentKey(sample));
+  assert.equal(await pickFile({showOpenDialog:async()=>({canceled:true})}),null);
+  const secrets=new Map(), profile={profileId:'a'};
+  const store={RUNTIME_DIR:__dirname,get:()=>profile,getSecret:k=>secrets.get(k),setSecret:(k,v)=>secrets.set(k,v)};
+  const tunnel={...t,display_address:'demo.tun.ply.gg',agent_config:{fields:[{name:'local_port',value:'25576'}]}};
+  const data={agent_id:'one',tunnels:[tunnel],pending:[]};
+  const server={state:()=> 'stopped',dir:()=>'/demo'};
+  const client=create({store,server,notify:()=>{},encrypted:()=>true,request:async(path,body,signal,key)=>{
+    assert.equal(path,'v1/agents/rundata');assert.equal(key,secret);return data;
+  }});
+  if(client.status().supported){
+    await assert.rejects(client.importAgent({secret,address:'wrong.ply.gg'}),/не совпал/);
+    assert.equal(secrets.size,0);
+    data.tunnels.push(tunnel);
+    await assert.rejects(client.importAgent({secret}),/несколько/);data.tunnels.pop();
+    const res=await client.importAgent({secret,address:tunnel.display_address,auto:true});
+    assert(res.auto);assert.equal(res.linked,tunnel.display_address);assert(!JSON.stringify(res).includes(secret));
+    profile.profileId='b';assert.equal(client.status().linked,null);assert(!client.status().auto);
+    profile.profileId='a';client.remember(false);assert(!client.status().auto);client.remember(true);
+    server.state=()=> 'running';tunnel.display_address='changed.tun.ply.gg';client.serverState('running');
+    await wait(10);assert.equal(client.status().phase,'error');assert(client.status().error.includes('не совпал'));
+    client.forgetAgent();assert(!client.status().auto);assert(!client.status().linked);
+    assert(!JSON.stringify([...secrets.values()]).includes(secret));
+  }
+  console.log('Existing agent: key parsing, isolation, redaction, pinned route and local unlink OK');
+}
+responses().then(importTests).then(existing).then(provisioning).then(test).finally(()=>clearTimeout(watchdog));

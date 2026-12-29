@@ -698,6 +698,17 @@ const publicJoin = require('./publicJoin.cjs').create({
   }
 });
 handle('hosting:publicStatus', publicJoin.status);
+handle('hosting:publicImport', async input => {
+  if(input?.file===true){
+    const secret=await require('./playitImport.cjs').pickFile(dialog,win);
+    if(!secret)return null;
+    return publicJoin.importAgent({...input,secret});
+  }
+  return publicJoin.importAgent(input);
+});
+handle('hosting:publicLaunch',publicJoin.startAgent);
+handle('hosting:publicUnlink',publicJoin.forgetAgent);
+handle('hosting:publicAgents',()=>shell.openExternal('https://playit.gg/account/agents'));
 handle('hosting:publicAddress', publicJoin.useAddress);
 handle('hosting:publicStart', publicJoin.start);
 handle('hosting:publicRelink', publicJoin.relink);

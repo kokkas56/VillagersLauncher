@@ -126,12 +126,25 @@ async function provision({signal,secret,agent,store,check,request=api,delay=wait
   }
   throw Error('Playit ещё не выдал адрес. Проверь состояние агента и повтори подключение.');
 }
-function create({store,server,shell,notify,encrypted}){
+function agentInfo(data,address){
+  if(!data?.agent_id||!Array.isArray(data.tunnels)||!Array.isArray(data.pending))throw Error('Playit не подтвердил агента.');
+  const issue=routeProblem(data);
+  if(issue)throw Error(issue+' Проверь Origin Configuration. Для входа нужен 127.0.0.1:25576.');
+  const [t]=data.tunnels;
+  if(typeof t.display_address!=='string'||!/^[a-z0-9.-]+(:[0-9]{1,5})?$/i.test(t.display_address))
+    throw Error('У агента пока нет публичного адреса.');
+  const host=t.display_address.toLowerCase();
+  if(address && host!==address.trim().toLowerCase())throw Error('Адрес туннеля не совпал. Проверь ключ и Public Address в Playit.');
+  return {agent:data.agent_id,id:t.id,host,imported:true};
+}
+function create({store,server,shell,notify,encrypted,request=api}){
   let active=null, state={phase:'off'};
   const autoKey=()=> 'playit:auto:'+digest(JSON.stringify([store.get().profileId,server.dir()]));
   const auto=()=>store.getSecret(autoKey());
   const manualKey=()=>autoKey()+':address';
-  const status=()=>({...state,autoAddress:auto()?.address||null,saved:store.getSecret(manualKey())||'',auto:!!auto(),port:PORT,paired:!!store.getSecret(KEY),supported:process.platform==='win32'&&process.arch==='x64'});
+  const bindingKey=()=>autoKey()+':existing';
+  const binding=()=>store.getSecret(bindingKey());
+  const status=()=>({...state,linked:binding()?.host||null,autoAddress:auto()?.address||null,saved:store.getSecret(manualKey())||'',auto:!!auto(),port:PORT,paired:!!store.getSecret(KEY),supported:process.platform==='win32'&&process.arch==='x64'});
   function stop(error){
     const s=active; active=null;
     state=error?{phase:'error',error}:{phase:'off'};
@@ -171,7 +184,7 @@ function create({store,server,shell,notify,encrypted}){
     const {signal}=s.cancel;
     const check=()=>{signal.throwIfAborted();if(server.state()!=='running')throw Error('Сервер остановлен.');};
     const dir=path.join(store.RUNTIME_DIR,'playit');
-    let secret=s.relink?null:store.getSecret(KEY);
+    let secret=s.expected?.imported?binding()?.secret:s.relink?null:store.getSecret(KEY);
     if(s.expected&&!secret)throw Error('Сначала привяжи Playit.');
     if(!secret){
       state={phase:'claim'};
@@ -197,10 +210,11 @@ function create({store,server,shell,notify,encrypted}){
       if(!/^(?:[a-f0-9]{2}){16,256}$/i.test(secret))throw Error('Playit не выдал ключ.');
       store.setSecret(KEY,secret);
     }
-    const data=await api('v1/agents/rundata',{},signal,secret);
+    const data=await request('v1/agents/rundata',{},signal,secret);
     check();
     let id=route(data);
     if(!data.agent_id || !Array.isArray(data.tunnels) || !Array.isArray(data.pending))throw Error('Playit не вернул список туннелей.');
+    if(s.expected?.imported)agentInfo(data,s.expected.host);
     if(s.expected && (s.expected.agent!==data.agent_id || s.expected.id!==id))
       throw Error('Туннель изменился. Для открытия требуется твоё подтверждение.');
     if(!id && (data.tunnels.length || data.pending.length>1 || data.pending.some(p=>p.tunnel_type!=='minecraft-java' || p.port_type!=='tcp' || p.port_count!==1))){
@@ -246,6 +260,8 @@ function create({store,server,shell,notify,encrypted}){
         last=Date.now();
         const life=reply.data;
         if(life.state==='starting'&&!ready)return;
+        if(life.state==='disabled_over_limit')return fail('Playit отключил агента из-за лимита. Проверь список Agents. Новый агент не нужен.');
+        if(life.state==='has_invalid_secret')return fail('Playit отклонил ключ. Проверь привязку агента.');
         if(life.state!=='running')return fail('Playit не подключился. Проверь агента и лимиты аккаунта.');
         s.cleanup();
         const tunnels=life.data.tunnels;
@@ -265,9 +281,10 @@ function create({store,server,shell,notify,encrypted}){
         const t=tunnels[0];
         if(tunnels.length!==1||t.id!==id||t.is_disabled||t.destination!=='127.0.0.1:'+PORT||
           !/^[a-z0-9.-]+(:[0-9]{1,5})?$/i.test(t.display_address))return fail('Неверный адрес назначения Playit. Проверь настройки туннеля.');
+        if(s.expected?.imported && t.display_address.toLowerCase()!==s.expected.host)return fail('Адрес агента изменился. Проверь его в Playit.');
         if(!ready){
           s.id=id;
-          store.setSecret(autoKey(),s.remember?{agent:s.agent,id}:null);
+          store.setSecret(autoKey(),s.remember?(s.expected?.imported?s.expected:{agent:s.agent,id}):null);
           ready=true;
         }
         state={phase:'online',address:t.display_address};
@@ -296,7 +313,50 @@ function create({store,server,shell,notify,encrypted}){
       else if(expected?.id && expected?.agent)start(true,false,expected);
     }catch(error){stop(error.message);}
   }
+  function identity(){
+    const b=binding();
+    if(!b)throw Error('Сначала привяжи существующего агента.');
+    return {agent:b.agent,id:b.id,host:b.host,imported:true};
+  }
+  function ensureIdle(){
+    if(active && !['setup','legacy'].includes(state.phase))throw Error('Сначала закрой текущий доступ.');
+  }
+  async function importAgent(input){
+    ensureIdle();
+    if(!encrypted()||!status().supported)throw Error('Нужны Windows x64 и защищённое хранилище.');
+    const secret=require('./playitImport.cjs').agentKey(input?.secret);
+    const key=bindingKey();
+    if(binding())throw Error('Уже есть привязанный агент. Сначала отключи его.');
+    if(active)stop();
+    const s=active={cancel:new AbortController()};
+    state={phase:'checking'};
+    try{
+      const data=await request('v1/agents/rundata',{},s.cancel.signal,secret);
+      s.cancel.signal.throwIfAborted();
+      if(key!==bindingKey()||s!==active)throw Error('Профиль изменился.');
+      const info=agentInfo(data,input.address);
+      store.setSecret(key,{...info,secret});
+      store.setSecret(autoKey(),input.auto===true?info:null);
+      stop();
+      if(server.state()==='running')start(input.auto===true,false,info);
+      return status();
+    }catch(error){
+      if(active===s)stop();
+      if(s.cancel.signal.aborted && error.name==='AbortError')return null;
+      throw Error(error.message||'Не удалось проверить агента.');
+    }
+  }
+  function forgetAgent(){
+    ensureIdle();
+    if(auto()?.imported)store.setSecret(autoKey(),null);
+    store.setSecret(bindingKey(),null);
+    stop();
+  }
   function remember(enabled){
+    if(binding() && !active){store.setSecret(autoKey(),enabled?identity():null);return;}
+    if(active?.expected?.imported && state.phase==='online'){
+      store.setSecret(autoKey(),enabled?identity():null);return;
+    }
     if(enabled && state.phase!=='online')throw Error('Сначала получи адрес.');
     store.setSecret(autoKey(),enabled?(active.address?{address:active.address}:{agent:active.agent,id:active.id}):null);
   }
@@ -309,10 +369,11 @@ function create({store,server,shell,notify,encrypted}){
     if(server.state()==='running')return start(input.auto===true,false,null,address);
     return status();
   }
-  return {status,serverState,remember,useAddress,start:(remember)=>start(remember),
+  return {status,serverState,remember,useAddress,importAgent,forgetAgent,
+    startAgent:()=>start(!!auto()?.imported,false,identity()),start:(remember)=>start(remember),
     relink:(remember)=>{if(state.phase==='legacy')return start(remember,true);},
     stop,open:()=>{if(active?.link && ['claim','setup'].includes(state.phase))return shell.openExternal(active.link);},
     forget:()=>{stop();if(!auto()?.address)remember(false);store.setSecret(KEY,null);},
     decide:(id,allow)=>active?.gate?.decide(id,allow)??false};
 }
-module.exports={create,route,binary,provision,tunnelRequest,parseReply};
+module.exports={create,route,binary,provision,tunnelRequest,parseReply,agentInfo};

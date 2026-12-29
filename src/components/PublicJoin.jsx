@@ -22,6 +22,9 @@ export function JoinRequest() {
 
 export default function PublicJoin({running,toast}) {
   const [st,set]=useState(null);
+  const [importing,showImport]=useState(false);
+  const [boot,setBoot]=useState(true);
+  const agentInput=React.useRef(null);
   const [draft,edit]=useState(null);
   const [manualAuto,setManualAuto]=useState(null);
   const [auto,choose]=useState(false);
@@ -45,15 +48,50 @@ export default function PublicJoin({running,toast}) {
     try{edit((await navigator.clipboard.readText()).trim());}
     catch{toast('Вставь адрес в поле через Ctrl+V','error');}
   };
+  const bind=async file=>{
+    const secret=file?'':agentInput.current?.value;
+    if(agentInput.current)agentInput.current.value='';
+    try{
+      const result=await call('hosting:publicImport',{file,secret,address:addressText.trim(),auto:boot});
+      if(!result)return;
+      set(result);showImport(false);
+      toast('Агент проверен и привязан к этой сборке','ok');
+    }catch(error){toast(error.message,'error');}
+  };
   const idle=phase==='off'||phase==='error';
   return <div className="srv-key">
     <b className="small">Другие лаунчеры · Minecraft Java</b>
     <small className="muted">Друг вводит адрес в «Сетевой игре». Каждое подключение по этому адресу подтверждаешь ты. Пароль от ключа здесь не действует. Нужна совместимая сборка.</small>
     {st.error&&<small role="alert">{st.error}</small>}
-    {(phase==='online'||(idle&&st.auto&&!confirm))&&<label className="check-row">
+    {(idle||phase==='legacy'||phase==='setup')&&!st.linked&&!confirm&&<>
+      <button className="btn sm" onClick={()=>showImport(!importing)}>{importing?'Назад':'Привязать существующего агента'}</button>
+      {importing&&<>
+        <small>Останови другие копии этого агента. В Playit оставь у него один туннель Minecraft Java на 127.0.0.1:25576 без Proxy Protocol. Лаунчер сам запустит агент и остановит его вместе с сервером.</small>
+        <input className="input mono" aria-label="Public Address для проверки" value={addressText} onChange={e=>edit(e.target.value)} placeholder="Public Address для сверки (необязательно)" maxLength={260}/>
+        <input type="password" ref={agentInput} className="input mono" aria-label="Секретный ключ агента Playit" placeholder="Secret Key агента Playit" autoComplete="new-password" spellCheck={false} maxLength={1024}/>
+        <small className="muted">Вставь ключ агента или выбери его playit.toml. Ключ хранится в защищённом хранилище Windows. Не отправляй его друзьям. Публичный адрес сам по себе не даёт прав на запуск.</small>
+        <label className="check-row"><input type="checkbox" checked={boot} onChange={e=>setBoot(e.target.checked)}/> Запускать вместе с этим сервером</label>
+        <div className="row" style={{flexWrap:'wrap'}}>
+          <button className="btn sm primary" onClick={()=>bind(false)}>Привязать по ключу</button>
+          <button className="btn sm" onClick={()=>bind(true)}>Выбрать playit.toml</button>
+          <button className="btn sm ghost" onClick={()=>act('Agents')}>Мои агенты</button>
+        </div>
+        {running&&<small>Сервер уже работает. После проверки адрес откроется сразу, каждый вход нужно подтвердить.</small>}
+      </>}
+    </>}
+    {idle&&st.linked&&<>
+      <small>Привязан агент Playit</small>
+      <code className="mono key-text">{st.linked}</code>
+      <label className="check-row"><input type="checkbox" checked={st.auto} onChange={e=>act('Remember',e.target.checked)}/> Запускать вместе с этим сервером</label>
+      <div className="row">
+        <button className="btn sm primary" disabled={!running} onClick={()=>act('Launch')}>{running?'Запустить агента':'Сначала запусти сервер'}</button>
+        <button className="btn sm ghost" onClick={()=>{if(window.confirm('Забыть привязку на этом ПК? Туннель и агент останутся в Playit.'))act('Unlink');}}>Отвязать</button>
+      </div>
+    </>}
+    {(phase==='online'||(idle&&!st.linked&&!importing&&st.auto&&!confirm))&&<label className="check-row">
       <input type="checkbox" checked={st.auto} onChange={e=>act('Remember',e.target.checked)}/> Открывать адрес при запуске этого сервера
     </label>}
-    {(idle||phase==='setup'||phase==='legacy')&&!confirm&&<>
+    {(idle||phase==='setup'||phase==='legacy')&&!confirm&&!st.linked&&!importing&&<>
       <label className="small" htmlFor="playit-existing">Готовый адрес Playit</label>
       <div className="row">
         <input id="playit-existing" className="input mono" style={{minWidth:0,flex:1}} placeholder="example.tun.ply.gg" autoComplete="off" maxLength={260}
@@ -65,7 +103,7 @@ export default function PublicJoin({running,toast}) {
       <button className="btn sm primary" disabled={!addressText.trim()} onClick={()=>act('Address',{address:addressText,auto:!!manualRemember})}>{running?'Проверить и открыть':'Сохранить адрес'}</button>
       {idle&&<small className="muted">Нет готового адреса? Лаунчер может создать туннель сам.</small>}
     </>}
-    {idle && !confirm && <div className="row">
+    {idle && !confirm && !st.linked && !importing && <div className="row">
       <button className="btn sm" disabled={!running} onClick={()=>{choose(st.auto);ask(true);}}>{!running?'Сначала запусти сервер':st.paired?'Использовать встроенный агент':'Войти в Playit'}</button>
       {st.paired&&<button className="btn ghost sm" onClick={()=>{if(window.confirm('Забыть привязку на этом ПК? Удали старого агента в Playit, чтобы освободить место.'))act('Forget');}}>Забыть привязку</button>}
     </div>}
@@ -73,9 +111,9 @@ export default function PublicJoin({running,toast}) {
       <label className="check-row"><input type="checkbox" checked={auto} onChange={e=>choose(e.target.checked)}/> Открывать адрес при запуске этого сервера</label>
       <div className="row"><button className="btn sm primary" disabled={!running} onClick={()=>act('Start',auto)}>Продолжить</button><button className="btn sm ghost" onClick={()=>ask(false)}>Отмена</button></div></>}
     {phase==='claim'&&<><small>Один раз подтверди привязку в браузере. Адрес появится здесь автоматически. Ссылку привязки никому не отправляй.</small><button className="btn sm" onClick={()=>act('Open')}>Открыть Playit</button></>}
-    {phase==='legacy'&&<><small>У прежнего агента нет туннеля и права создать его. Подтверди новую привязку в Playit. Старого агента лаунчер не удалит.</small>
+    {!importing&&phase==='legacy'&&<><small>У прежнего агента нет туннеля и права создать его. Подтверди новую привязку в Playit. Старого агента лаунчер не удалит.</small>
       <button className="btn sm primary" onClick={()=>act('Relink',auto)}>Привязать заново</button></>}
-    {phase==='setup'&&<><small>{st.problem} Настройки не изменены. Не направляй его на порт самой игры.</small>
+    {!importing&&phase==='setup'&&<><small>{st.problem} Настройки не изменены. Не направляй его на порт самой игры.</small>
       <div className="row"><button className="btn sm" onClick={()=>act('Open')}>Открыть Playit</button><button className="btn sm primary" onClick={()=>act('Start',auto)}>Проверить и открыть</button></div></>}
     {phase==='creating'&&<small>Получаем адрес Minecraft Java в Playit…</small>}
     {['download','checking','connecting'].includes(phase)&&<small>{phase==='download'?'Подготовка агента Playit…':'Проверяем подключение…'}</small>}
