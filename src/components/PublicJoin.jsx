@@ -22,6 +22,7 @@ export function JoinRequest() {
 
 export default function PublicJoin({running,toast}) {
   const [st,set]=useState(null);
+  const [auto,choose]=useState(false);
   const [confirm,ask]=useState(false);
   useEffect(()=>{
     let live=true;
@@ -32,8 +33,8 @@ export default function PublicJoin({running,toast}) {
   },[running]);
   if(!st?.supported)return null;
   const {phase,address}=st;
-  const act=async action=>{
-    try{ask(false);await call('hosting:public'+action);set(await call('hosting:publicStatus'));}
+  const act=async (action,value)=>{
+    try{ask(false);await call('hosting:public'+action,value);set(await call('hosting:publicStatus'));}
     catch(e){toast(e.message,'error');}
   };
   const idle=phase==='off'||phase==='error';
@@ -41,19 +42,26 @@ export default function PublicJoin({running,toast}) {
     <b className="small">Другие лаунчеры · Minecraft Java</b>
     <small className="muted">Друг вводит адрес в «Сетевой игре». Каждое подключение по этому адресу подтверждаешь ты. Пароль от ключа здесь не действует. Нужна совместимая сборка.</small>
     {st.error&&<small role="alert">{st.error}</small>}
+    {(phase==='online'||(idle&&st.auto&&!confirm))&&<label className="check-row">
+      <input type="checkbox" checked={st.auto} onChange={e=>act('Remember',e.target.checked)}/> Открывать адрес при запуске этого сервера
+    </label>}
     {idle && !confirm && <div className="row">
-      <button className="btn sm" disabled={!running} onClick={()=>ask(true)}>{running?'Получить адрес через Playit':'Сначала запусти сервер'}</button>
+      <button className="btn sm" disabled={!running} onClick={()=>{choose(st.auto);ask(true);}}>{!running?'Сначала запусти сервер':st.paired?'Открыть доступ по адресу':'Войти в Playit'}</button>
       {st.paired&&<button className="btn ghost sm" onClick={()=>{if(window.confirm('Забыть привязку на этом ПК? Удали старого агента в Playit, чтобы освободить место.'))act('Forget');}}>Забыть привязку</button>}
     </div>}
-    {idle && confirm && <><small>Playit.gg бесплатно передаёт игровой трафик. Лаунчер скачает агент с GitHub. Адрес станет доступен из интернета, ник можно подменить. Вход операторов по адресу заблокирован. Создай отдельный агент только для этого сервера и не меняй его настройки при активном доступе.</small>
-      <div className="row"><button className="btn sm primary" disabled={!running} onClick={()=>act('Start')}>Продолжить</button><button className="btn sm ghost" onClick={()=>ask(false)}>Отмена</button></div></>}
-    {phase==='claim'&&<><small>Подтверди привязку нового агента в своём аккаунте Playit. Ссылку привязки никому не отправляй.</small><button className="btn sm" onClick={()=>act('Open')}>Открыть Playit</button></>}
-    {phase==='setup'&&<><small>В Playit оставь у этого агента только один туннель Minecraft Java (TCP). Local IP — 127.0.0.1, Local Port — <b>{st.port}</b>. Отключи Proxy Protocol. Не указывай порт самой игры, иначе вход пройдёт без подтверждения.</small>
-      <div className="row"><button className="btn sm" onClick={()=>act('Open')}>{st.existing?'Настроить туннель':'Создать туннель'}</button><button className="btn sm primary" onClick={()=>act('Start')}>Проверить и открыть</button></div></>}
+    {idle && confirm && <><small>SpaceLauncher загрузит официальный агент Playit, найдёт или создаст бесплатный адрес Minecraft Java и откроет доступ через интернет. Ник можно подменить. Вход операторов по адресу заблокирован. Не меняй настройки агента при активном доступе.</small>
+      <label className="check-row"><input type="checkbox" checked={auto} onChange={e=>choose(e.target.checked)}/> Открывать адрес при запуске этого сервера</label>
+      <div className="row"><button className="btn sm primary" disabled={!running} onClick={()=>act('Start',auto)}>Продолжить</button><button className="btn sm ghost" onClick={()=>ask(false)}>Отмена</button></div></>}
+    {phase==='claim'&&<><small>Один раз подтверди привязку в браузере. Адрес появится здесь автоматически. Ссылку привязки никому не отправляй.</small><button className="btn sm" onClick={()=>act('Open')}>Открыть Playit</button></>}
+    {phase==='legacy'&&<><small>У прежнего агента нет туннеля и права создать его. Подтверди новую привязку в Playit. Старого агента лаунчер не удалит.</small>
+      <button className="btn sm primary" onClick={()=>act('Relink',auto)}>Привязать заново</button></>}
+    {phase==='setup'&&<><small>У агента уже есть другая настройка. Лаунчер её не изменил. Нужен один туннель Minecraft Java (TCP) на 127.0.0.1:{st.port} без Proxy Protocol. Не направляй его на порт самой игры.</small>
+      <div className="row"><button className="btn sm" onClick={()=>act('Open')}>Открыть Playit</button><button className="btn sm primary" onClick={()=>act('Start',auto)}>Проверить и открыть</button></div></>}
+    {phase==='creating'&&<small>Получаем адрес Minecraft Java в Playit…</small>}
     {['download','checking','connecting'].includes(phase)&&<small>{phase==='download'?'Подготовка агента Playit…':'Проверяем подключение…'}</small>}
     {phase==='online'&&<><div className="row"><code className="mono key-text" style={{userSelect:'text'}}>{address}</code>
       <button className="btn sm primary" onClick={async()=>{try{await navigator.clipboard.writeText(address);toast('Адрес скопирован','ok');}catch{toast('Выдели адрес и скопируй вручную','error');}}}>Скопировать адрес</button></div>
       <small>При входе у тебя будет 20 секунд на ответ. Закрытие доступа отключит игроков, вошедших через Playit.</small></>}
-    {!idle&&<button className="btn sm ghost" onClick={()=>act('Stop')}>{phase==='online'?'Закрыть доступ по адресу':'Отменить'}</button>}
+    {!idle&&<button className="btn sm ghost" onClick={()=>act('Stop')}>{phase==='online'?(st.auto?'Закрыть до перезапуска сервера':'Закрыть доступ по адресу'):'Отменить'}</button>}
   </div>;
 }

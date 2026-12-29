@@ -699,12 +699,14 @@ const publicJoin = require('./publicJoin.cjs').create({
 });
 handle('hosting:publicStatus', publicJoin.status);
 handle('hosting:publicStart', publicJoin.start);
+handle('hosting:publicRelink', publicJoin.relink);
+handle('hosting:publicRemember', publicJoin.remember);
 handle('hosting:publicStop', () => publicJoin.stop());
 handle('hosting:publicForget', publicJoin.forget);
 handle('hosting:publicOpen', publicJoin.open);
 handle('hosting:publicDecide', publicJoin.decide);
 app.on('before-quit', () => publicJoin.stop());
-server.init((ch, data) => { if(ch==='server-state' && data.state!=='running') publicJoin.stop(); send(ch, data); if (ch === 'server-state') { onServerState(data); if (friendsApi) friendsApi.onServerState(data); } });
+server.init((ch, data) => { if(ch==='server-state') publicJoin.serverState(data.state); send(ch, data); if (ch === 'server-state') { onServerState(data); if (friendsApi) friendsApi.onServerState(data); } });
 
 // ---------- свой сервер: туннель + «в сети» для каталога + трей ----------
 let tray = null;
