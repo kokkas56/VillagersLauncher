@@ -160,29 +160,23 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     store.setSecret(trialKey(me),enable===true?'test-5':null);
     return true;
   });
-  async function official(me,w){
-    if(!me.v)throw Error('Попроси автора отправить актуальный выпуск команде');
-    if(pack.readState(w.mirror).version!==me.v){
-      const manifest=await early.manifest('early-'+me.v);
-      if(manifest.version!==me.v)throw Error('Проверь версию выпуска');
-      try{await pack.sync(manifest,w.mirror,progress);}finally{progress(null);}
-    }
-    return w.mirror;
-  }
+  const official=(me,w,root,check,first=false)=>require('./team-base.cjs').prepare({
+    w,root,version:me.v,early,pack,progress,check,first
+  });
   secure('create',async({me,w,root,check})=>{
     if(w.trial)throw Error('Сначала вернись к основной копии');
     if(w.exists())await ask('Начать заново?', 'Сохраним прежнюю копию рядом с новой в '+w.dir,'Создать копию');
-    const source=me.owner||!early?root:await official(me,w);
+    const source=me.owner||!early?root:await official(me,w,root,check,true);
     check();
-    await w.create(source,me.v);
+    if(source!==null)await w.create(source,me.v);
     channel(w).reset();
     return w.work;
   });
-  secure('sync',async({me,w,check},choices)=>{
+  secure('sync',async({me,w,root,check},choices)=>{
     if(w.trial)return {count:0};
     let version,count=0;
     if(!me.owner&&w.version()!==me.v){
-      const source=await official(me,w);
+      const source=await official(me,w,root,check);
       check();
       const updated=await w.update(source,me.v,choices);
       if(updated.conflicts)return updated;

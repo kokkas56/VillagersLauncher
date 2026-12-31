@@ -183,11 +183,23 @@ function workspace(data,uid){
   const work=path.join(dir,'game'),base=path.join(dir,'base.json'),history=path.join(dir,'history.json');
   const upstream=path.join(dir,'upstream.json');
   const exists=()=>fs.existsSync(base)&&fs.existsSync(path.join(work,'mods'));
-  async function adopt(root,version){
+  function baseline(list){
+    const prev=read(upstream,{});
+    if(!prev.origins)return null;
+    const kept={},needed=[];
+    for(const f of list){
+      if(prev.origins[f.path]===f.sha1&&prev.snapshot[f.path]?.size===f.size&&f.sha1)
+        kept[f.path]=prev.snapshot[f.path];
+      else needed.push(f);
+    }
+    return {kept,needed};
+  }
+  const origins=list=>list&&Object.fromEntries(list.map(f=>[f.path,f.sha1]));
+  async function adopt(root,version,list){
     if(fs.existsSync(work))throw Error('Рабочая папка уже существует');
     const snapshot=await scan(root);
     save(base,snapshot);
-    save(upstream,{version,snapshot});
+    save(upstream,{version,snapshot,origins:origins(list)});
     fs.renameSync(root,work);
   }
   async function create(source,version=0){
@@ -206,7 +218,22 @@ function workspace(data,uid){
     const prev=read(upstream);
     if(version===prev.version)return {version,count:0};
     ensure(version>prev.version,'Нельзя автоматически понизить версию рабочей копии');
-    const snapshot=await scan(source);
+    const list=typeof source==='string'?null:source.list;
+    let snapshot;
+    if(list){
+      const {kept,needed}=baseline(list);
+      source=source.stage;
+      snapshot=kept;
+      for(const f of needed){
+        const digest=crypto.createHash('sha256'),verify=crypto.createHash('sha1');
+        let size=0;
+        for await(const part of fs.createReadStream(target(source,f.path))){
+          size+=part.length;digest.update(part);verify.update(part);
+        }
+        ensure(size===f.size&&verify.digest('hex')===f.sha1,'Файл изменился '+f.path);
+        snapshot[f.path]={sha:digest.digest('hex'),size:f.size};
+      }
+    }else snapshot=await scan(source);
     ensure(Object.keys(snapshot).some(p=>/^mods\/notyourspace-1\.20\.1.*\.jar$/i.test(p)),'Неполная сборка');
     const incoming=diff(prev.snapshot,snapshot).map(f=>({...f,src:target(source,f.path)}));
     const result=plan(work,[{title:'Выпуск #'+version,files:incoming}],choices);
@@ -215,7 +242,11 @@ function workspace(data,uid){
     // Compare future proposals against the published version, even if the
     // developer kept a local variant or combined both versions by hand.
     mark(incoming);
-    save(upstream,{version,snapshot});
+    save(upstream,{version,snapshot,origins:origins(list)});
+    // The verified patch is disposable only after the conflict-free commit.
+    if(list)for(const f of incoming)if(f.sha){
+      try{await fs.promises.unlink(target(source,f.path));}catch{}
+    }
     return {version,count:result.changes.length};
   }
   async function changes(){
@@ -232,7 +263,7 @@ function workspace(data,uid){
     for(const id of hashes)h[id]=status;
     save(history,h);
   }
-  return {dir,work,base,exists,create,adopt,changes,mark,record,history:()=>read(history,{}),update,
+  return {dir,work,base,exists,create,adopt,baseline,changes,mark,record,history:()=>read(history,{}),update,
     version:()=>read(upstream,{}).version||0,mirror:path.join(dir,'official')};
 }
 module.exports={hash,allowed,target,read,save,workspace,diff,summary,encode,decode,plan,apply,MAX};

@@ -78,6 +78,49 @@ test('publish, incremental upgrade, deletion only, skipped version, new install 
   const fresh=path.join(dir,'fresh');
   assert.deepEqual((await sync(fresh,three)).sort(),[32,61]);
   assert.deepEqual(await sync(fresh,three),[]);
+  const {workspace}=require('../electron/team-files.cjs');
+  const {prepare}=require('../electron/team-base.cjs');
+  async function install(id,main,first=true){
+    reads.length=0;
+    const w=workspace(dir,id);
+    const source=await prepare({w,root:main,version:3,early,pack,progress(){},check(){},first});
+    if(first)assert.equal(source,null);
+    return w;
+  }
+  write(user,'mods/extra.jar','local-only');
+  const guest=await install('friends-a',user);
+  assert.deepEqual(reads,[]);
+  assert.equal(guest.version(),3);
+  assert(!fs.existsSync(guest.mirror));
+  for(const name of ['mods/extra.jar','saves/world/level.dat','config/iris.properties',a])
+    assert(!fs.existsSync(path.join(guest.work,name)));
+  write(guest.work,b,'changed');
+  assert.equal(fs.readFileSync(path.join(user,b),'utf8'),'next');
+  write(skip,b,'nope'); // same size, wrong hash
+  const developer=await install(17,skip);
+  assert.deepEqual(reads,[32]);
+  assert.equal(fs.readFileSync(path.join(developer.work,b),'utf8'),'next');
+  assert.equal(fs.readFileSync(path.join(skip,b),'utf8'),'nope');
+  const clean=await install(18,path.join(dir,'absent'));
+  assert.deepEqual(reads.slice().sort(),[32,61]);
+  assert.deepEqual(fs.readFileSync(path.join(clean.work,c)),Buffer.from('c'));
+  reads.length=0;
+  const fixture=JSON.parse(JSON.stringify(three));
+  fixture.version=4;fixture.tag='early-4';fixture.files=fixture.files.filter(f=>f.path!==c);
+  keys['early-4']=keys[current];current='early-4';
+  const next=await prepare({w:guest,root:user,version:4,early:{manifest:async()=>fixture},pack,progress(){},check(){}});
+  assert.equal((await guest.update(next,4)).count,1);
+  assert(!fs.existsSync(path.join(guest.work,c)));
+  assert(!fs.existsSync(guest.mirror));
+  const restored={...three,tag:'early-5',version:5};
+  keys['early-5']=keys[current];current='early-5';
+  const restore=await prepare({w:guest,root:user,version:5,early:{manifest:async()=>restored},pack,progress(){},check(){}});
+  assert.equal((await guest.update(restore,5)).count,1);
+  assert.equal(fs.readFileSync(path.join(guest.work,c),'utf8'),'c');
+  current='early-3';
+  assert.deepEqual(reads,[]);
+  assert.equal(fs.readFileSync(path.join(guest.work,b),'utf8'),'changed');
+  write(skip,b,'next');
   ignoreRange=true;
   const fallback=path.join(dir,'fallback');
   assert.equal((await sync(fallback,three)).length,2);
