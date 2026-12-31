@@ -7,6 +7,25 @@ const {series,channel,combine}=require('./team-channel.cjs');
 const shipped=new Set(['nys-6dcc41b33602ef29820fd4fc','nys-c1551592e711e02c6781c46c']);
 
 module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock,play,copy,early,progress=()=>{},remote=github.service(store,undefined,undefined,early)}){
+  const friends=require('./team-friends.cjs');
+  const reader=friends.reader(early,(...a)=>require('./net.cjs').fetchRaw(...a));
+  async function guest(current=true){
+    if(!early?.parseCode||!(store.getSecret('earlyCodes')||[]).some(c=>early.parseCode(c)?.kind==='friend'))return null;
+    const k=current?await early.keys():await require('./net.cjs').getJson('https://raw.githubusercontent.com/kokkas56/NotYourSpace-delivery/HEAD/early-keys.json');
+    const me=friends.identity(store,early,k.master);
+    if(!me)return null;
+    me.v=Math.max(0,...Object.values(k.releases).filter(r=>r.mid===me.mid&&!r.opened).map(r=>r.version));
+    return me;
+  }
+  async function player(){
+    if(!settings().authorMode&&!store.getSecret('team-access')){
+      const me=await guest();
+      if(!me)throw Error('Нужен действующий код дружбы');
+      return me;
+    }
+    return remote.access();
+  }
+  const updates=me=>me.friend?reader.inbox(me):remote.inbox(me,true);
   function settings(){
     const s=store.get();
     if(s.local||store.profiles.current!=='forge'||!s.sky)throw Error('Выбери официальный профиль NotYourSpace');
@@ -37,7 +56,9 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
       settings();
       lock();
       try{
-        const me=await remote.access();
+        const playable=['create','sync','open'].includes(name);
+        if(!playable&&!settings().authorMode&&!store.getSecret('team-access')&&await guest())throw Error('Для публикации нужен доступ разработчика');
+        const me=playable?await player():await remote.access();
         const w=workspace(me);
         const root=source(me);
         const check=()=>{
@@ -84,13 +105,13 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
   manage('distribute',()=>remote.distribute());
   manage('issue',async data=>{
     if(!settings().authorMode)throw Error('Только автор');
-    await ask('Выдать код для @'+data.login+'?',data.name+' получит текущую версию NotYourSpace, будущие обновления до отзыва и приглашения в личный и общий репозитории. При повторной выдаче старый код перестанет работать.','Выдать код');
+    await ask('Выдать код для @'+data.login+'?',data.name+' получит текущую версию NotYourSpace, будущие обновления до отзыва и приглашения в личный, командный и публичный репозиторий друзей с правом записи. При повторной выдаче старый код перестанет работать.','Выдать код');
     const row=await remote.issue(data);
     return row.code;
   });
   manage('edit',async data=>{
     if(!settings().authorMode)throw Error('Только автор');
-    if(data.revoke)await ask('Отозвать доступ?', 'Код и доступ к обоим репозиториям будут отключены. Уже полученные версии останутся у участника.','Отозвать');
+    if(data.revoke)await ask('Отозвать доступ?', 'Код и права записи во всех трёх репозиториях будут отключены. Уже полученные версии останутся у участника.','Отозвать');
     await remote.edit(data);
     return true;
   });
@@ -102,7 +123,12 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
   handle('team:preview',async()=>{
     const current=store.profiles.current==='forge';
     const author=current?settings().authorMode:files.read(path.join(store.DATA_DIR,'settings-forge.json'),{}).authorMode;
-    if(!author&&!store.getSecret('team-access'))return null;
+    if(!author&&!store.getSecret('team-access')){
+      const friend=await guest(current);
+      if(!friend)return null;
+      const rows=series(await reader.inbox(friend));
+      return {friend:true,number:rows.length,title:rows.at(-1)?.title||'Играть по коду дружбы'};
+    }
     const me=remote.previewAccess?await remote.previewAccess(!!author):await remote.access();
     if(!me)return null;
     const rows=series(await remote.inbox(me,true));
@@ -110,12 +136,21 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
   });
   handle('team:list',async()=>{
     const s=settings();
-    if(!s.authorMode&&!store.getSecret('team-access'))return null;
+    if(!s.authorMode&&!store.getSecret('team-access')){
+      const me=await guest();
+      if(!me)return null;
+      const w=workspace(me),dev=channel(w).number;
+      const rows=series(await reader.inbox(me)).map(r=>({...r,status:r.dev<=dev?'installed':''}));
+      return {friend:true,owner:false,name:me.name,exists:w.exists(),latest:me.v,version:w.version(),work:w.work,dev,available:rows.length,rows};
+    }
     const me=await remote.access(null,false,true);
     const w=workspace(me), history=w.history();
     let rows=[],warning='';
     try{rows=(await remote.inbox(me)).map(r=>({...r,status:history[r.hash]||(r.repo==='kokkas56/NotYourSpace-team'&&shipped.has(r.tag)?'archived':'')}));}
     catch(e){warning='Не удалось получить предложения. '+e.message;}
+    if(me.owner&&remote.friends){
+      try{await remote.friends.setup(true);}catch(e){warning+=' Канал друзей не настроен. '+e.message;}
+    }
     settings();
     return {dev:channel(w).number,available:series(rows).length,name:me.name,login:me.login,repo:me.repo,owner:me.owner,work:w.work,exists:w.exists(),rows,warning,latest:me.v,version:w.version(),trial:w.trial,hasPreview:workspace(me,true).exists(),hasBackups:fs.existsSync(path.join(w.dir,'backups'))};
   });
@@ -154,11 +189,11 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
       version=updated.version;count=updated.count;
     }
     const feed=channel(w);
-    const incoming=feed.pending(await remote.inbox(me,true));
+    const incoming=feed.pending(await updates(me));
     if(incoming.length){
       await ask('Установить командные выпуски №'+incoming[0].dev+'–'+incoming.at(-1).dev+'?',
         incoming.slice(-8).map(r=>'№'+r.dev+' · @'+r.by+' · '+r.title).join('\n')+
-        '\nТолько в папку разработки. Моды и скрипты могут выполнять код. Резервные копии сохранятся рядом.','Обновить');
+        '\nТолько в отдельную папку. Моды и скрипты могут выполнять код. Резервные копии сохранятся рядом.','Обновить');
       while(incoming.length){
         const batch=[];let total=0;
         while(incoming.length&&batch.length<30&&total+incoming[0].size<=files.MAX+2*1024*1024){
@@ -201,7 +236,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     const names=changes.slice(0,4).map(f=>(!f.sha?'− ':!f.old?'+ ':'~ ')+path.posix.basename(f.path).slice(0,42));
     const details=note.trim()||names.join(' · ')+(changes.length>4?' · ещё '+(changes.length-4):'');
     const summary=files.summary(changes);
-    await ask(publish?'Выпустить №'+dev+' только для команды?':team?'Отправить всей команде?':'Отправить только автору?',title+'\n'+summary+'\n'+changes.filter(f=>!f.sha).slice(0,12).map(f=>'− '+f.path).join('\n')+'\nФайлы станут доступны в закрытом репозитории.',publish?'Выпустить':'Отправить');
+    await ask(publish?'Выпустить №'+dev+' для команды и друзей с кодом VKF?':team?'Отправить всей команде?':'Отправить только автору?',title+'\n'+summary+'\n'+changes.filter(f=>!f.sha).slice(0,12).map(f=>'− '+f.path).join('\n')+(publish?'\nДрузья получат файлы автоматически. В открытом репозитории видны логин и номер. Содержимое зашифровано.':'\nФайлы станут доступны в закрытом репозитории.'),publish?'Выпустить':'Отправить');
     check();
     const blob=files.encode(w.work,me.id,title,note,changes,dev);
     const tmp=fs.mkdtempSync(path.join(w.dir,'upload-'));
@@ -224,10 +259,19 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
         feed.mark(row);
       }
       w.mark(changes);
+      if(publish&&remote.friends){
+        try{await remote.friends.mirror(me,series(await remote.inbox(me,true)),w.dir);}
+        catch(e){throw Error('Команда уже получила №'+dev+'. Нажми «Повторить доставку друзьям». '+e.message);}
+      }
       return tag;
     }finally{fs.rmSync(tmp,{recursive:true,force:true});}
   });
 
+  secure('retryFriends',async({me,w})=>{
+    fs.mkdirSync(w.dir,{recursive:true});
+    await remote.friends.mirror(me,series(await remote.inbox(me,true)),w.dir);
+    return true;
+  });
   async function proposals(me,w,ids,known){
     if(!Array.isArray(ids)||!ids.length)throw Error('Выбери хотя бы одно предложение');
     const inbox=known||await remote.inbox(me);
@@ -243,7 +287,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
       if(!blob||files.hash(blob)!==row.hash){
         const tmp=fs.mkdtempSync(path.join(cache,'download-'));
         try{
-          blob=await remote.download(row,tmp);
+          blob=me.friend?await reader.download(me,row):await remote.download(row,tmp);
           fs.writeFileSync(file,blob);
         }finally{fs.rmSync(tmp,{force:true,recursive:true});}
       }
@@ -316,9 +360,9 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
   });
   handle('team:play',async()=>{
     settings();
-    const me=await remote.access();
+    const me=await player();
     const w=workspace(me);
-    if(!w.trial&&channel(w).pending(await remote.inbox(me,true)).length)throw Error('Обнови командную копию перед запуском.');
+    if(!w.trial&&channel(w).pending(await updates(me)).length)throw Error('Обнови командную копию перед запуском.');
     settings();
     if(!w.exists())throw Error('Сначала создай рабочую копию');
     await ask(w.trial?'Запустить тест №5 только для новых миров?':'Запустить тестовую копию?',w.work+'\nИгра запустится с модами и скриптами команды под твоим игровым аккаунтом.','Запустить');

@@ -385,7 +385,7 @@ function Profiles({close,team,openTeam}){
           wait(true);fail('');
           try{if(team||await switchPack({id:'forge'}))openTeam();}catch(e){fail(e.message);}finally{wait(false)}
         }}>
-          <b>NotYourSpace · Команда</b><span>Предварительная {preview.number?'№'+preview.number:''}</span>
+          <b>NotYourSpace · {preview.friend?'Друзья':'Команда'}</b><span>Предварительная {preview.number?'№'+preview.number:''}</span>
           <em>Открыть ›</em><small>{preview.title||'Закрытая версия · играть, обновлять и выпускать для команды'}</small>
         </button>}
         {items.map(v=><button key={v.id} className={'space-card '+v.id} disabled={busy||v.active} onClick={()=>pick({id:v.id})}>

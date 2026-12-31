@@ -37,7 +37,7 @@ export default function Team({go,onCount,initialWork}){
     let u;
     try{u=await api('list');}catch(e){setUser(null);setMembers([]);setIssued('');setTab(null);onCount(0);throw e;}
     setUser(u);
-    if(u)setTab(prev=>prev||(u.owner&&!initialWork?'inbox':'work'));
+    if(u)setTab(prev=>u.friend?'work':prev||(u.owner&&!initialWork?'inbox':'work'));
     if(u?.warning)fail(u.warning);
     onCount(u?.rows.filter(x=>!x.status).length||0);
     choose(prev=>prev.filter(id=>u?.rows.some(r=>r.hash===id)));
@@ -94,7 +94,7 @@ export default function Team({go,onCount,initialWork}){
   </div>;
   return <div className="page team">
     <div className="page-head"><h2><Icon name="layers" size={22}/> Команда</h2><span className="muted">NotYourSpace</span><div className="grow"/>
-      {user&&<span className="muted">{user.name} · @{user.login}</span>}
+      {user?.friend?<span className="muted">По коду дружбы</span>:user&&<span className="muted">{user.name} · @{user.login}</span>}
       <button className="btn ghost" onClick={refresh} disabled={!!busy||!!pending}><Icon name="refresh"/> Обновить</button>
     </div>
     {busy&&<div className="tm-status" role="status">{busy}… {progress?.text}</div>}
@@ -110,6 +110,7 @@ export default function Team({go,onCount,initialWork}){
     {pending?<Resolve key={pending.conflicts.map(c=>c.id).join()} pending={pending} cancel={()=>resolve(null)}
       apply={choices=>pending.mode==='sync'?sync(pending.action,choices):inspect(pending.mode,choices)}/>:
     !user?<Section title={settings.authorMode?'Вход автора':'Подключение к команде'} icon="friends">
+      {!settings.authorMode&&<p>Чтобы просто играть, активируй код дружбы VKF в настройках NotYourSpace. GitHub нужен только разработчикам.</p>}
       <p>Подтверди вход в GitHub в браузере. Одноразовый код для сайта скопируется автоматически.</p>
       {access}
       {!settings.authorMode&&<>
@@ -120,6 +121,19 @@ export default function Team({go,onCount,initialWork}){
           <button className="btn ghost" onClick={()=>run('Отключаю код',async()=>{await api('leave');setCode('');})}>Забыть код</button>
         </div>
       </>}
+    </Section>:user.friend?<Section title="NotYourSpace · Друзья" icon="friends">
+      <p>Здесь можно играть и получать каждый выпуск команды без GitHub. Обычная сборка и миры остаются в своей папке.</p>
+      <p><b>Основа #{user.latest} · {user.available?'Команда №'+user.available:'Командных обновлений пока нет'}</b></p>
+      {user.rows.slice(-4).reverse().map(r=><p key={r.hash}>№{r.dev} · @{r.by} · {r.title} · {r.summary}</p>)}
+      <p>Это предварительная версия. Моды и скрипты выполняют код на компьютере. Устанавливай обновления только от тех, кому доверяешь.</p>
+      <div className="tm-actions">
+        {user.exists?<><button className="btn primary" onClick={()=>sync('play')}>Обновить и играть</button><button className="btn" onClick={()=>sync('open')}>Открыть папку</button></>:
+          <button className="btn primary" disabled={!user.latest} onClick={()=>run('Устанавливаю отдельную копию',async()=>{await api('create');await load();})}>Установить версию друзей</button>}
+      </div>
+      <details><summary>Я разработчик</summary>{access}
+        <input className="input" type="password" autoComplete="off" placeholder="NYD-…" value={code} onChange={e=>setCode(e.target.value)}/>
+        <button className="btn" disabled={!code.trim()} onClick={()=>run('Подключаю разработчика',async()=>{await api('join',code);setCode('');await load();})}>Присоединиться</button>
+      </details>
     </Section>:<>
       <div className="tm-actions tm-tabs">{tabs.map(([id,text])=><button key={id} className={'btn '+(id===tab?'primary':'ghost')} onClick={()=>{setTab(id);if(id==='people')run('Загружаю участников',refreshMembers);}}>{text}</button>)}
         <div className="grow"/>
@@ -127,7 +141,7 @@ export default function Team({go,onCount,initialWork}){
       </div>
       {tab==='people'&&<>
         <Section title="Выдать личный код" icon="user">
-          <p>Укажи имя и логин GitHub. Лаунчер создаст личную ветку в закрытом репозитории и пригласит помощника в общий проект. Код даёт текущую сборку и обновления до отзыва. Передай его лично в Telegram.</p>
+          <p>Укажи имя и логин GitHub. Лаунчер создаст личную ветку в закрытом репозитории и пригласит помощника в командный проект и канал друзей с правом записи. Код даёт текущую сборку и обновления до отзыва. Передай его лично в Telegram.</p>
           <div className="tm-actions">
             <input className="input" aria-label="Имя" placeholder="Имя в команде" maxLength={40} value={name} onChange={e=>setName(e.target.value)}/>
             <input className="input" aria-label="GitHub" placeholder="Логин GitHub" maxLength={40} value={login} onChange={e=>setLogin(e.target.value)}/>
@@ -162,13 +176,15 @@ export default function Team({go,onCount,initialWork}){
       {tab==='work'&&<>
         <Section title={user.trial?'Старая папка теста №5':'NotYourSpace · Команда'} icon="layers">
           {!user.trial&&<>
+            <p>Каждый новый выпуск получат команда и друзья с кодом VKF. Личные предложения останутся закрытыми.</p>
+            {user.available>0&&<button className="btn ghost" onClick={()=>run('Проверяю доставку друзьям',async()=>{await api('retryFriends');setFiles(null);await load();toast('Доставка проверена','ok');})}>Повторить доставку друзьям</button>}
             <p><b>{user.exists?'В папке · '+(user.dev?'предварительная №'+user.dev:'основная версия'):'Создай папку для командной игры'} · {user.available?'На GitHub №'+user.available:'Выпусков пока нет'}</b></p>
             {user.rows.filter(r=>r.dev).sort((a,b)=>b.dev-a.dev).slice(0,3).map(r=><p className="tm-note" key={r.hash}>№{r.dev} · @{r.by} · {r.title} · {r.summary}</p>)}
           </>}
           {user.trial?<p>Эта папка больше не обновляется. После перехода к разработке файлы теста останутся на диске.</p>:
             user.owner?<p>Здесь отдельная копия команды. Для переноса в основу выбери выпуски на вкладке «Выпуски и предложения». Для игроков публикуй через «Автор».</p>:<>
               <p><b>{user.exists?'В папке '+(user.version?'№'+user.version:'версия неизвестна')+' · ':''}{user.latest?'Доступна №'+user.latest:'Ожидаем выпуск от Кокка'}</b></p>
-              <p>{user.exists?'Меняй файлы только в этой папке. Проверь их в игре, затем нажми «Проверить изменения», отметь файлы и нажми «Выпустить для команды».':'Создай отдельную папку для правок. Обычная игра и твои миры останутся на месте.'}</p>
+              <p>{user.exists?'Меняй файлы только в этой папке. Проверь их в игре, затем нажми «Проверить изменения», отметь файлы и нажми «Выпустить для команды и друзей».':'Создай отдельную папку для правок. Обычная игра и твои миры останутся на месте.'}</p>
               <p>Перед игрой лаунчер проверит обновления. Если один файл меняли несколько человек, ты выберешь, что сохранить.</p>
             </>}
           {user.exists&&<p className="tm-note">{user.work}</p>}
@@ -202,8 +218,8 @@ export default function Team({go,onCount,initialWork}){
               {!user.trial&&<button className="btn primary" disabled={!picked.length} onClick={()=>run('Выпускаю для команды',async()=>{
                 const first=picked[0].split('/').pop().slice(0,68);
                 await api('send',{publish:true,title:title.trim()||first+(picked.length>1?' и ещё '+(picked.length-1):''),note,files:files.filter(f=>picked.includes(f.path))});
-                setFiles(null);pick([]);setTitle('');setNote('');await load();toast('Выпуск доступен только команде','ok');
-              })}>Выпустить для команды</button>}
+                setFiles(null);pick([]);setTitle('');setNote('');await load();toast('Выпуск доступен команде и друзьям','ok');
+              })}>Выпустить для команды и друзей</button>}
               {!user.owner&&user.trial&&<select className="input" value={team?'all':'owner'} onChange={e=>setTeam(e.target.value==='all')}><option value="owner">Только Кокку</option><option value="all">Всей команде</option></select>}
               {(!user.owner||user.trial)&&<button className="btn" disabled={!picked.length} onClick={()=>run('Отправляю предложение',async()=>{
                 const first=picked[0].split('/').pop().slice(0,68);

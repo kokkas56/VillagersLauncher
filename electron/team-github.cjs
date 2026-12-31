@@ -61,6 +61,7 @@ function checkRepo(r,name){
   if(!r.private||r.full_name!==name||!r.permissions?.push)throw Error('Нужен доступ к закрытому '+name);
 }
 function service(store,run=cli,request=api,early){
+  const friends=require('./team-friends.cjs');
   async function latest(){
     if(!early)return null;
     await early.keys(true);
@@ -165,7 +166,7 @@ function service(store,run=cli,request=api,early){
     if(exists)await request('repos/'+repo,'PATCH',{description:description(member)});
     store.setSecret('team-issued-'+user.id,code);
     try{
-      for(const target of [repo,shared]){
+      for(const target of (early?.masterNow?[repo,shared,friends.repo]:[repo,shared])){
         const invites=await request('repos/'+target+'/invitations?per_page=100');
         if(!invites.some(i=>i.invitee?.id===user.id))
           await request('repos/'+target+'/collaborators/'+user.login,'PUT',{permission:'push'});
@@ -186,7 +187,7 @@ function service(store,run=cli,request=api,early){
     const account=await request('user/'+id);
     if(account.id!==id||!validLogin(account.login))throw Error('Проверь аккаунт в GitHub');
     const errors=[];
-    for(const target of [repo,shared]){
+    for(const target of (early?.masterNow?[repo,shared,friends.repo]:[repo,shared])){
       try{
         const base='repos/'+target;
         for(const i of await request(base+'/invitations?per_page=100'))
@@ -292,7 +293,7 @@ function service(store,run=cli,request=api,early){
         a.size>268435456||!/^sha256:[a-f0-9]{64}$/.test(a.digest))throw Error('Проверь выпуск тестовой сборки №5');
     return {repo:shared,tag,uid:r.author.id,hash:a.digest.slice(7),size:a.size};
   }
-  return {access,previewAccess,members,issue,edit,inbox,upload,download,distribute,trial,
+  return {friends:early?.masterNow?friends.publisher({request,run,early,download}):null,access,previewAccess,members,issue,edit,inbox,upload,download,distribute,trial,
     login:async onCode=>{
       await run(['auth','login','--hostname','github.com','--git-protocol','https','--web','--skip-ssh-key'],undefined,onCode);
       return (await request('user')).login;
