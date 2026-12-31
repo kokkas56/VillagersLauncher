@@ -172,6 +172,8 @@ export default function App() {
     return () => { alive = false; };
   }, [account, editor, skinTick]);
 
+  const [openDev,setOpenDev]=useState(false);
+  useEffect(()=>{if(page!=='team')setOpenDev(false);},[page]);
   const [picker,setPicker]=useState(false);
   const [teamCount,setTeamCount]=useState(0);
   const hasTeam=settings?.sky&&!settings?.local;
@@ -200,7 +202,7 @@ export default function App() {
     <div className={'app' + (settings.animations === false ? ' no-anim' : '') + (playing ? ' playing' : '')} style={profile.equip.theme && THEMES[profile.equip.theme] ? THEMES[profile.equip.theme] : undefined}>
       {scene.id==='airship' ? <Orbit mode={leaving || ['preparing','starting','running'].includes(gameState.state) ? 'night' : page==='home'?'flight':'workshop'} /> : <SceneHost scene={scene} profile={profile} author={!!settings.authorMode} nick={account ? account.name : null} onSave={onGameSave} onReward={onReward} onXp={onXp} mode={editor ? 'idle' : gmode} best={(settings.gameBest || {})[scene.game ? scene.game.id : ''] || 0} onOver={onGameOver} paused={gameState.state === 'running' || !!editor} animations={settings.animations !== false} hourOverride={settings.theme === 'day' ? 12 : settings.theme === 'night' ? 23 : settings.theme === 'evening' ? 19.2 : null} />}
       <TitleBar />
-      {picker && <Profiles close={()=>setPicker(false)}/>}
+      {picker && <Profiles team={hasTeam} openTeam={()=>{setPicker(false);setOpenDev(true);go('team');}} close={()=>setPicker(false)}/>}
       {rewardsOpen && <RewardsModal profile={profile} onScene={chooseScene} onClose={() => setRewardsOpen(false)} />}
       {playing && scene.game && !editor && <GameOverlay game={scene.game} mode={gmode} result={gresult} onExit={exitGame} onRetry={() => { setGresult(null); setGmode('play'); }} />}
       {editor ? (
@@ -252,7 +254,7 @@ export default function App() {
             {page === 'network' && <Network {...pageProps} />}
             {page === 'friends' && <Friends {...pageProps} />}
             {page === 'settings' && <Settings {...pageProps} />}
-            {page === 'team' && (hasTeam ? <Team go={go} onCount={setTeamCount}/> : <Home {...pageProps}/>)}
+            {page === 'team' && (hasTeam ? <Team initialWork={openDev} go={go} onCount={setTeamCount}/> : <Home {...pageProps}/>)}
             {page === 'author' && <Author key={settings.profileId} {...pageProps} />}
             {page === 'studio' && settings.authorMode && <Studio {...pageProps} />}
           </main>
@@ -355,7 +357,13 @@ export default function App() {
   );
 }
 
-function Profiles({close}){
+function Profiles({close,team,openTeam}){
+  const [preview,setPreview]=useState(null);
+  useEffect(()=>{
+    let live=true;
+    call('team:preview').then(value=>{if(live)setPreview(value);}).catch(()=>{});
+    return ()=>{live=false;};
+  },[team]);
   const {switchPack}=useApp();
   const [items,set]=useState([]),[name,rename]=useState(''),[forge,version]=useState(true),[error,fail]=useState(''),[busy,wait]=useState(false);
   useEffect(()=>{
@@ -372,7 +380,15 @@ function Profiles({close}){
       <button className="btn ghost" style={{float:'right'}} onClick={close} aria-label="Закрыть">✕</button>
       <h2>Сборки</h2>
       <p>Выбери сборку для проверки обновлений. Папку можно изменить в настройках.</p>
-      <div className="space-list">{items.map(v=><button key={v.id} className={'space-card '+v.id} disabled={busy||v.active} onClick={()=>pick({id:v.id})}>
+      <div className="space-list">
+        {preview&&<button className="space-card forge" disabled={busy} onClick={async()=>{
+          wait(true);fail('');
+          try{if(team||await switchPack({id:'forge'}))openTeam();}catch(e){fail(e.message);}finally{wait(false)}
+        }}>
+          <b>NotYourSpace · Команда</b><span>Предварительная {preview.number?'№'+preview.number:''}</span>
+          <em>Открыть ›</em><small>{preview.title||'Закрытая версия · играть, обновлять и выпускать для команды'}</small>
+        </button>}
+        {items.map(v=><button key={v.id} className={'space-card '+v.id} disabled={busy||v.active} onClick={()=>pick({id:v.id})}>
         <b>{v.name}</b><span>{v.forge?'Forge 1.20.1':'NeoForge 1.21.1'}</span>
         <em>{v.active?'Выбрана':v.dir?'Открыть ›':'Выбрать папку ›'}</em>
         <small title={v.dir}>{v.dir||'Нужна новая пустая папка и код доступа'}</small>

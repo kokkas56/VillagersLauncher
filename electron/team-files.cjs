@@ -65,9 +65,9 @@ function summary(changes){
   return ['Добавлено '+changes.filter(f=>!f.old).length,'изменено '+changes.filter(f=>f.old&&f.sha).length,
     'удалено '+changes.filter(f=>!f.sha).length].join(' · ');
 }
-function encode(work,uid,title,note,files){
+function encode(work,uid,title,note,files,dev){
   ensure(files.length&&files.length<=3000&&files.reduce((n,f)=>n+f.size,0)<=MAX,'Выбери от 1 до 3000 файлов общим размером до 256 МБ');
-  const parts=[Buffer.from(JSON.stringify({version:1,uid,title,note,files})+'\n')];
+  const parts=[Buffer.from(JSON.stringify({version:1,uid,title,note,files,dev})+'\n')];
   for(const f of files){
     const p=target(work,f.path);
     if(!f.sha){ensure(!fs.existsSync(p),'Файл изменился. Обнови список');continue;}
@@ -94,7 +94,7 @@ function decode(buffer,uid){
     return {path:p,sha,old,size,bytes};
   });
   ensure(at===buffer.length,'Лишние данные в предложении');
-  return {files,title:data.title.slice(0,90),note:data.note.slice(0,300)};
+  return {dev:data.dev,files,title:data.title.slice(0,90),note:data.note.slice(0,300)};
 }
 function actual(p){return fs.existsSync(p)?hash(fs.readFileSync(p)):null;}
 function plan(root,items,choices){

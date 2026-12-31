@@ -1,6 +1,7 @@
 const path=require('path'),fs=require('fs'),crypto=require('crypto');
 const files=require('./team-files.cjs');
 const github=require('./team-github.cjs');
+const {series,channel,combine}=require('./team-channel.cjs');
 
 // Preview proposals included in release 5.
 const shipped=new Set(['nys-6dcc41b33602ef29820fd4fc','nys-c1551592e711e02c6781c46c']);
@@ -98,6 +99,15 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     if(typeof text!=='string'||text.length>3000)throw Error('Неверный текст');
     copy(text);
   });
+  handle('team:preview',async()=>{
+    const current=store.profiles.current==='forge';
+    const author=current?settings().authorMode:files.read(path.join(store.DATA_DIR,'settings-forge.json'),{}).authorMode;
+    if(!author&&!store.getSecret('team-access'))return null;
+    const me=remote.previewAccess?await remote.previewAccess(!!author):await remote.access();
+    if(!me)return null;
+    const rows=series(await remote.inbox(me,true));
+    return {number:rows.length,title:rows.at(-1)?.title||''};
+  });
   handle('team:list',async()=>{
     const s=settings();
     if(!s.authorMode&&!store.getSecret('team-access'))return null;
@@ -107,7 +117,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     try{rows=(await remote.inbox(me)).map(r=>({...r,status:history[r.hash]||(r.repo==='kokkas56/NotYourSpace-team'&&shipped.has(r.tag)?'archived':'')}));}
     catch(e){warning='Не удалось получить предложения. '+e.message;}
     settings();
-    return {name:me.name,login:me.login,repo:me.repo,owner:me.owner,work:w.work,exists:w.exists(),rows,warning,latest:me.v,version:w.version(),trial:w.trial,hasPreview:workspace(me,true).exists(),hasBackups:fs.existsSync(path.join(w.dir,'backups'))};
+    return {dev:channel(w).number,available:series(rows).length,name:me.name,login:me.login,repo:me.repo,owner:me.owner,work:w.work,exists:w.exists(),rows,warning,latest:me.v,version:w.version(),trial:w.trial,hasPreview:workspace(me,true).exists(),hasBackups:fs.existsSync(path.join(w.dir,'backups'))};
   });
   secure('trial',async({me,root,check},enable)=>{
     if(enable===true&&!workspace(me,true).exists())throw Error('Старой папки теста нет');
@@ -130,13 +140,42 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     const source=me.owner||!early?root:await official(me,w);
     check();
     await w.create(source,me.v);
+    channel(w).reset();
     return w.work;
   });
   secure('sync',async({me,w,check},choices)=>{
-    if(w.trial||me.owner||w.version()===me.v)return {count:0};
-    const source=await official(me,w);
-    check();
-    return w.update(source,me.v,choices);
+    if(w.trial)return {count:0};
+    let version,count=0;
+    if(!me.owner&&w.version()!==me.v){
+      const source=await official(me,w);
+      check();
+      const updated=await w.update(source,me.v,choices);
+      if(updated.conflicts)return updated;
+      version=updated.version;count=updated.count;
+    }
+    const feed=channel(w);
+    const incoming=feed.pending(await remote.inbox(me,true));
+    if(incoming.length){
+      await ask('Установить командные выпуски №'+incoming[0].dev+'–'+incoming.at(-1).dev+'?',
+        incoming.slice(-8).map(r=>'№'+r.dev+' · @'+r.by+' · '+r.title).join('\n')+
+        '\nТолько в папку разработки. Моды и скрипты могут выполнять код. Резервные копии сохранятся рядом.','Обновить');
+      while(incoming.length){
+        const batch=[];let total=0;
+        while(incoming.length&&batch.length<30&&total+incoming[0].size<=files.MAX+2*1024*1024){
+          total+=incoming[0].size;batch.push(incoming.shift());
+        }
+        if(!batch.length)throw Error('Слишком большой командный выпуск');
+        const items=await proposals(me,w,batch.map(r=>r.hash),batch);
+        check();
+        const plan=files.plan(w.work,combine(items),choices||{});
+        if(plan.conflicts.length)return {conflicts:plan.conflicts};
+        if(plan.changes.length)files.apply(w.work,path.join(w.dir,'backups',Date.now()+'-dev-'+batch.at(-1).dev),plan.changes);
+        for(const item of items){w.mark(item.files);feed.mark(item);}
+        count+=plan.changes.length;
+      }
+      return {version,count,dev:channel(w).number};
+    }
+    return {version,count};
   });
   secure('open',async({w},where)=>{
     const dir=where==='backups'?path.join(w.dir,'backups'):w.work;
@@ -153,27 +192,48 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     const changes=(await w.changes()).filter(f=>selected.has(f.path));
     if(changes.length!==selected.size||changes.some(f=>f.sha!==selected.get(f.path).sha||f.old!==selected.get(f.path).old))
       throw Error('Файлы изменились. Обнови список');
-    const team=me.owner||!!data.team;
+    const publish=data.publish===true;
+    if(publish&&w.trial)throw Error('Старый тест нельзя выпускать');
+    const team=publish||me.owner||!!data.team;
+    const feed=channel(w);
+    const dev=publish?feed.number+1:undefined;
+    if(publish&&feed.pending(await remote.inbox(me,true)).length)throw Error('Появился новый командный выпуск. Сначала обнови папку разработки.');
+    const names=changes.slice(0,4).map(f=>(!f.sha?'− ':!f.old?'+ ':'~ ')+path.posix.basename(f.path).slice(0,42));
+    const details=note.trim()||names.join(' · ')+(changes.length>4?' · ещё '+(changes.length-4):'');
     const summary=files.summary(changes);
-    await ask(team?'Отправить всей команде?':'Отправить только автору?',title+'\n'+summary+'\nФайлы станут доступны в закрытом репозитории.','Отправить');
+    await ask(publish?'Выпустить №'+dev+' только для команды?':team?'Отправить всей команде?':'Отправить только автору?',title+'\n'+summary+'\n'+changes.filter(f=>!f.sha).slice(0,12).map(f=>'− '+f.path).join('\n')+'\nФайлы станут доступны в закрытом репозитории.',publish?'Выпустить':'Отправить');
     check();
-    const blob=files.encode(w.work,me.id,title,note,changes);
+    const blob=files.encode(w.work,me.id,title,note,changes,dev);
     const tmp=fs.mkdtempSync(path.join(w.dir,'upload-'));
-    const tag='nys-'+crypto.randomBytes(12).toString('hex');
+    const tag=publish?'nys-dev-'+String(dev).padStart(6,'0'):'nys-'+crypto.randomBytes(12).toString('hex');
     const file=path.join(tmp,'proposal.bin');
     try{
       fs.writeFileSync(file,blob);
-      await remote.upload(me,team,title,(w.trial?'Тест №5 · ':'')+summary+'\n'+note,file,tag,changes);
+      try{
+        await remote.upload(me,team,title,(w.trial?'Тест №5 · ':'')+summary+'\n'+(publish?details:note),file,tag,changes);
+      }catch(error){
+        if(!publish)throw error;
+        // A competing publisher may have won the same GitHub release tag.
+        const existing=series(await remote.inbox(me,true))[dev-1];
+        if(!existing)throw error;
+        if(existing.hash!==files.hash(blob))throw Error('Другой участник уже выпустил №'+dev+'. Твои файлы сохранены. Нажми «Проверить изменения», объедини правки и повтори выпуск.');
+      }
+      if(publish){
+        const row=series(await remote.inbox(me,true))[dev-1];
+        if(row?.hash!==files.hash(blob))throw Error('Проверь историю GitHub и обнови папку. Выпуск не подтверждён.');
+        feed.mark(row);
+      }
       w.mark(changes);
       return tag;
     }finally{fs.rmSync(tmp,{recursive:true,force:true});}
   });
 
-  async function proposals(me,w,ids){
-    if(!Array.isArray(ids)||!ids.length||ids.length>30)throw Error('Выбери от 1 до 30 предложений');
-    const inbox=await remote.inbox(me);
+  async function proposals(me,w,ids,known){
+    if(!Array.isArray(ids)||!ids.length)throw Error('Выбери хотя бы одно предложение');
+    const inbox=known||await remote.inbox(me);
     const rows=[...new Set(ids)].sort().map(id=>inbox.find(r=>r.hash===id));
-    if(rows.some(r=>!r)||rows.reduce((n,r)=>n+r.size,0)>files.MAX+2*1024*1024)throw Error('Обнови список или выбери меньше файлов (до 256 МБ)');
+    if(rows.some(r=>!r||!Number.isSafeInteger(r.size)||r.size<1||r.size>files.MAX+2*1024*1024))throw Error('Обнови список. Выпуск отсутствует или слишком велик.');
+    const spill=rows.reduce((n,r)=>n+r.size,0)>files.MAX;
     const cache=path.join(w.dir,'cache');
     fs.mkdirSync(cache,{recursive:true});
     const result=[];
@@ -188,9 +248,18 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
         }finally{fs.rmSync(tmp,{force:true,recursive:true});}
       }
       const payload=files.decode(blob,row.uid);
+      if((payload.dev||0)!==(row.dev||0))throw Error('Номер командного выпуска не совпадает с файлом');
+      if(spill)for(const f of payload.files){
+        if(f.sha){
+          f.src=path.join(cache,f.sha+'.review');
+          if(!fs.existsSync(f.src))fs.writeFileSync(f.src,f.bytes,{flag:'wx'});
+          else if(files.hash(fs.readFileSync(f.src))!==f.sha)throw Error('Повреждён кэш проверки');
+        }
+        delete f.bytes;
+      }
       result.push({...row,...payload});
     }
-    return result;
+    return result.sort((a,b)=>(a.dev||0)-(b.dev||0));
   }
 
   secure('inspect',async({me,w,root,check},{ids,mode,choices})=>{
@@ -203,7 +272,7 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     if(mode==='test'&&items.some(i=>i.summary?.startsWith('Тест №5 · '))&&!w.trial)
       throw Error('Это старый тест №5. Его нельзя применить к текущей сборке');
     check();
-    const plan=files.plan(dest,items,choices);
+    const plan=files.plan(dest,combine(items),choices);
     if(plan.conflicts.length)return {conflicts:plan.conflicts};
     if(!plan.changes.length)throw Error('Все выбранные изменения уже есть в этой папке');
     const review=path.join(w.dir,'reviews',plan.key);
@@ -211,8 +280,9 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
     if(mode==='review'){
       const request={key:plan.key,destination:dest,files:plan.files,proposals:items.map(({by,title,note,hash})=>({by,title,note,hash}))};
       for(const f of plan.changes){
-        for(const [side,data] of [['before',f.old?fs.readFileSync(files.target(dest,f.path)):null],['after',f.sha?f.bytes:null]]){
+        for(const [side,data] of [['before',f.old?fs.readFileSync(files.target(dest,f.path)):null],['after',f.sha?(f.bytes||fs.readFileSync(f.src)):null]]){
           if(!data)continue;
+          if(files.hash(data)!==(side==='before'?f.old:f.sha))throw Error('Файл изменился во время проверки');
           const file=path.join(review,side,f.path+'.review');
           fs.mkdirSync(path.dirname(file),{recursive:true});
           fs.writeFileSync(file,data);
@@ -246,7 +316,9 @@ module.exports=function setup({handle,store,pack,shell,dialog,window,lock,unlock
   });
   handle('team:play',async()=>{
     settings();
-    const w=workspace(await remote.access());
+    const me=await remote.access();
+    const w=workspace(me);
+    if(!w.trial&&channel(w).pending(await remote.inbox(me,true)).length)throw Error('Обнови командную копию перед запуском.');
     settings();
     if(!w.exists())throw Error('Сначала создай рабочую копию');
     await ask(w.trial?'Запустить тест №5 только для новых миров?':'Запустить тестовую копию?',w.work+'\nИгра запустится с модами и скриптами команды под твоим игровым аккаунтом.','Запустить');

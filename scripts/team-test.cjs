@@ -266,3 +266,97 @@ test('archive only shipped previews and stop stale sends',async t=>{
   assert.deepEqual(state.rows.map(r=>r.status),['archived','archived','']);
   await assert.rejects(handlers['team:send']({}),/Вышла новая версия/);
 });
+test('private dev releases: multi-author update, conflict, mod and shader deletion, owner review',async t=>{
+  const {root,data,write}=fixture(t);
+  const repo='kokkas56/NotYourSpace-team';
+  const quest='config/ftbquests/quest.snbt',mod='mods/remove.jar',shader='shaderpacks/example.zip';
+  write(mod,'old');write(shader,'old');
+  const handlers={},rows=[],assets=new Map();
+  let uid=11,access=true;
+  const remote={access:async()=>{if(!access)throw Error('revoked');return {id:uid,login:'p'+uid,owner:uid===99,v:7};},
+    inbox:async()=>[...rows].reverse(),download:async r=>assets.get(r.hash),
+    upload:async(u,team,title,summary,file,tag)=>{
+      assert(team);assert.equal(tag,'nys-dev-'+String(rows.length+1).padStart(6,'0'));
+      const b=fs.readFileSync(file),hash=files.hash(b);
+      rows.push({uid:u.id,by:u.login,tag,hash,title,summary,size:b.length,dev:rows.length+1,repo});
+      assets.set(hash,b);
+    }};
+  const store={DATA_DIR:data,profiles:{current:'forge'},get:()=>({sky:true,gameDir:root,authorMode:uid===99,authorSourceDir:root}),getSecret:()=>access};
+  setup({handle:(k,v)=>handlers[k]=v,store,pack:{checkToken:async()=>true},lock(){},unlock(){},window:()=>null,dialog:{showMessageBox:async()=>({response:0})},remote});
+  const call=(k,d)=>handlers['team:'+k](d);
+  const publish=async()=>call('send',{publish:true,title:'Обновление',files:await call('scan')});
+  const a=await call('create');uid=22;const b=await call('create');uid=33;const c=await call('create');
+  uid=11;
+  fs.unlinkSync(path.join(a,mod));fs.writeFileSync(path.join(a,quest),'v1');
+  await publish();assert.equal((await call('preview')).number,1);
+  uid=22;fs.writeFileSync(path.join(b,quest),'local');
+  await assert.rejects(publish(),/новый командный/);
+  const conflict=await call('sync',{});
+  assert.equal(conflict.conflicts.length,1);assert(fs.existsSync(path.join(b,mod)));
+  await call('sync',{[conflict.conflicts[0].id]:{index:0}});
+  assert.equal(fs.readFileSync(path.join(b,quest),'utf8'),'local');
+  fs.unlinkSync(path.join(b,shader));await publish();
+  uid=33;
+  assert.equal((await call('sync',{})).dev,2);
+  assert(!fs.existsSync(path.join(c,shader)));assert(!fs.existsSync(path.join(c,mod)));
+  assert.equal(fs.readFileSync(path.join(c,quest),'utf8'),'local');
+  assert.deepEqual(await call('scan'),[]);
+  assert(fs.existsSync(path.join(root,shader)));
+  const ids=rows.map(r=>r.hash);
+  await assert.rejects(call('inspect',{mode:'merge',ids}),/автор/);
+  uid=99;
+  const {review}=await call('inspect',{mode:'review',ids});
+  const {key}=files.read(path.join(review,'request.json'));
+  files.save(path.join(review,'decision.json'),{key,approved:true});
+  await call('inspect',{mode:'merge',ids});
+  assert(!fs.existsSync(path.join(root,mod)));assert(!fs.existsSync(path.join(root,shader)));
+  assert.equal(fs.readFileSync(path.join(root,quest),'utf8'),'local');
+  assert(fs.existsSync(path.join(root,'saves/world/level.dat')));
+  uid=33;rows.pop();await assert.rejects(call('sync',{}),/История/);
+  access=false;assert.equal(await call('preview'),null);await assert.rejects(call('scan'),/revoked/);
+});
+test('shared GitHub preview only exposes private numbered prereleases with matching uploader',async()=>{
+  const {service,shared}=require('../electron/team-github.cjs');
+  const release={tag_name:'nys-dev-000001',prerelease:true,author:{login:'dev',id:7},published_at:'2026-01-01',assets:[{name:'proposal.bin',digest:'sha256:'+'1'.repeat(64),uploader:{id:7},size:22}]};
+  const calls=[];
+  const svc=service({getSecret:()=>null},async()=>{},async url=>{
+    calls.push(url);
+    if(url==='user')return {id:1,login:'kokkas56'};
+    if(url==='repos/'+shared)return {full_name:shared,private:true,permissions:{push:true}};
+    if(url==='repos/'+shared+'/releases?per_page=100')return [release,{...release,draft:true},{...release,prerelease:false},{...release,author:{id:8}}];
+    throw Error('unexpected request');
+  });
+  assert.equal(await svc.previewAccess(false),null);assert.equal(calls.length,0);
+  const rows=await svc.inbox(await svc.previewAccess(true),true);
+  assert.equal(rows.length,1);assert.equal(rows[0].dev,1);assert.equal(rows[0].repo,shared);
+});
+test('two simultaneous publishers compete for one version and the second can retry without losing edits',async t=>{
+  const {root,data}=fixture(t),rows=[],assets=new Map();
+  let arrived=0,release;
+  const barrier=new Promise(r=>release=r);
+  function member(id){
+    const handlers={};
+    const remote={access:async()=>({id,login:'p'+id,v:1,owner:false}),inbox:async()=>rows.slice(),download:async r=>assets.get(r.hash),
+      upload:async(u,team,title,summary,file,tag)=>{
+        if(++arrived===2)release();
+        await barrier;
+        if(rows.some(r=>r.tag===tag))throw Error('duplicate release');
+        const b=fs.readFileSync(file),hash=files.hash(b);
+        assets.set(hash,b);
+        rows.push({uid:id,by:u.login,tag,hash,title,summary,size:b.length,dev:rows.length+1,repo:'kokkas56/NotYourSpace-team'});
+      }};
+    setup({handle:(k,v)=>handlers[k]=v,remote,store:{DATA_DIR:data,profiles:{current:'forge'},get:()=>({sky:true,gameDir:root}),getSecret:()=>true},
+      lock(){},unlock(){},window:()=>null,dialog:{showMessageBox:async()=>({response:0})}});
+    return (k,d)=>handlers['team:'+k](d);
+  }
+  const peers=[member(70),member(71)],third=member(72);
+  for(const [i,call] of peers.entries())fs.writeFileSync(path.join(await call('create'),'mods','author'+i+'.jar'),'fixture'+i);
+  const send=async call=>call('send',{publish:true,title:'Обновление',files:await call('scan')});
+  const result=await Promise.allSettled(peers.map(send));
+  const second=result.findIndex(r=>r.status==='rejected');
+  assert.equal(rows.length,1);assert.match(result[second].reason.message,/Другой участник/);
+  await peers[second]('sync',{});await send(peers[second]);
+  const dir=await third('create');await third('sync',{});
+  for(let i=0;i<2;i++)assert.equal(fs.readFileSync(path.join(dir,'mods','author'+i+'.jar'),'utf8'),'fixture'+i);
+  assert.equal(rows.length,2);
+});

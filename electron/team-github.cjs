@@ -218,19 +218,39 @@ function service(store,run=cli,request=api,early){
     if(activate)store.setSecret('team-access',code);
     return {...m,login:user.login,owner:false};
   }
-  async function inbox(me){
+  // Read-only picker check, even when the active profile is a local game.
+  async function previewAccess(author){
+    const code=store.getSecret('team-access');
+    if(!author&&!code)return null;
+    const user=await request('user');
+    if(author){
+      if(user.login!==owner)return null;
+    }else{
+      if(!/^NYD-\d+-[A-F0-9]{64}$/.test(code))return null;
+      verify(await meta(personal(user.id)),user,code);
+    }
+    checkRepo(await meta(shared),shared);
+    return {owner:author,id:user.id};
+  }
+  async function inbox(me,onlyShared=false){
     const sources=[{repo:shared}];
-    if(me.owner)sources.push(...(await people()).filter(x=>x.active));
-    else sources.push(me);
+    if(!onlyShared && me.owner)sources.push(...(await people()).filter(x=>x.active));
+    else if(!onlyShared)sources.push(me);
     const all=[];
     for(const source of sources){
-      const releases=await request('repos/'+source.repo+'/releases?per_page=100');
+      const releases=[];
+      for(let page=1;;page++){
+        const batch=await request('repos/'+source.repo+'/releases?per_page=100'+(page===1?'':'&page='+page));
+        releases.push(...batch);
+        if(batch.length<100)break;
+      }
       for(const r of releases){
-        if(!/^nys-[0-9a-f]{24}$/.test(r.tag_name)||r.draft||!r.prerelease)continue;
+        const dev=source.repo===shared?Number(/^nys-dev-([0-9]{6})$/.exec(r.tag_name)?.[1])||0:0;
+        if((!dev&&!/^nys-[0-9a-f]{24}$/.test(r.tag_name))||r.draft||!r.prerelease)continue;
         const a=r.assets.find(x=>x.name==='proposal.bin');
         if(!a||!/^sha256:[a-f0-9]{64}$/.test(a.digest)||a.uploader.id!==r.author.id||
           (source.id&&r.author.id!==source.id))continue;
-        all.push({repo:source.repo,tag:r.tag_name,hash:a.digest.slice(7),title:String(r.name||'').slice(0,90),
+        all.push({dev,repo:source.repo,tag:r.tag_name,hash:a.digest.slice(7),title:String(r.name||'').slice(0,90),
           by:r.author.login,uid:r.author.id,date:r.published_at,summary:String(r.body||'').slice(0,350),size:a.size});
       }
     }
@@ -272,7 +292,7 @@ function service(store,run=cli,request=api,early){
         a.size>268435456||!/^sha256:[a-f0-9]{64}$/.test(a.digest))throw Error('Проверь выпуск тестовой сборки №5');
     return {repo:shared,tag,uid:r.author.id,hash:a.digest.slice(7),size:a.size};
   }
-  return {access,members,issue,edit,inbox,upload,download,distribute,trial,
+  return {access,previewAccess,members,issue,edit,inbox,upload,download,distribute,trial,
     login:async onCode=>{
       await run(['auth','login','--hostname','github.com','--git-protocol','https','--web','--skip-ssh-key'],undefined,onCode);
       return (await request('user')).login;
